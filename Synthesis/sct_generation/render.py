@@ -64,11 +64,26 @@ def render_source(slice_source, scale, size):
     return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def side_by_side(left, right):
-    """Deux images PIL de même hauteur -> une seule image, côte à côte."""
-    if left.mode != right.mode:
-        left, right = left.convert("RGB"), right.convert("RGB")
-    pair = Image.new(left.mode, (left.width + right.width, max(left.height, right.height)))
-    pair.paste(left, (0, 0))
-    pair.paste(right, (left.width, 0))
-    return pair
+def side_by_side(*images):
+    """Plusieurs images PIL -> une seule image, côte à côte de gauche à droite."""
+    if len({image.mode for image in images}) > 1:
+        images = [image.convert("RGB") for image in images]
+    row = Image.new(images[0].mode, (sum(image.width for image in images), max(image.height for image in images)))
+    x = 0
+    for image in images:
+        row.paste(image, (x, 0))
+        x += image.width
+    return row
+
+
+def grid(rows):
+    """Lignes d'images PIL -> une seule image : chaque ligne côte à côte, les lignes l'une sous l'autre."""
+    lines = [side_by_side(*row) for row in rows]
+    if len({line.mode for line in lines}) > 1:
+        lines = [line.convert("RGB") for line in lines]
+    image = Image.new(lines[0].mode, (max(line.width for line in lines), sum(line.height for line in lines)))
+    y = 0
+    for line in lines:
+        image.paste(line, (0, y))
+        y += line.height
+    return image

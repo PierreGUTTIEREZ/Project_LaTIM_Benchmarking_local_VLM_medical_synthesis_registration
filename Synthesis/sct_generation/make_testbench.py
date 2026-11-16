@@ -17,6 +17,10 @@ work/testbench/<split>/<style>/ :
     renders/<item_id>.png   les coupes
     testbench.csv           une ligne par PNG
 
+Avec les rendus sct3 et mri3_*, chaque PNG montre les 3 coupes d'un même sCT (une note par sCT),
+côte à côte, avec l'IRM au-dessus pour mri3_* ; slice_index vaut alors « 52+75+98 » et les
+métriques « _slice » sont la moyenne des 3 coupes.
+
 Colonnes de testbench.csv :
 
     item_id, image_path           les deux seules colonnes que lit benchmark.py
@@ -197,32 +201,62 @@ def process_patient(patient_id, scts, split, style_name, renders_dir, cache, cac
         sct = read_on_grid(sct_path, ct_image)
         volume = volume_metrics(cache, cache_path, patient_id, generator, sct_path, sct, ct, mask)
 
-        for position, z in zip(config.SLICE_POSITIONS, slices):
-            item_id = f"{patient_id}_{generator.replace('/', '-')}_z{z:03d}_{style_name}"
-            image_path = renders_dir / f"{item_id}.png"
-
+        def render_one(z):
+            """(IRM ou None, sCT) de la coupe z, recadrés sur la même boîte."""
             displayed = np.where(mask[z], sct[z], config.CT_MIN_HU) if config.MASK_OUTSIDE_BODY else sct[z]
             box = render.body_box(mask[z], config.CROP_MARGIN)
-            cropped = render.crop(displayed, box, fill=config.CT_MIN_HU)
-            image = render.render_slice(cropped, style)
+            image = render.render_slice(render.crop(displayed, box, fill=config.CT_MIN_HU), style)
+            mri = None
             if source is not None:
                 mri = render.render_source(render.crop(source[z], box, fill=0), source_scale, style["size"])
-                image = render.side_by_side(mri, image)
-            image.save(image_path)
+            return mri, image
 
+        common = {
+            "split": split,
+            "patient_id": patient_id,
+            "center": center_of(patient_id),
+            "generator": generator,
+            "render_style": style_name,
+            **volume,
+            "maybe_seen_in_training": maybe_seen(generator, patient_id, split),
+        }
+        name = f"{patient_id}_{generator.replace('/', '-')}"
+
+        if style.get("stack"):
+            # Une seule image par sCT : ses coupes côte à côte. Les métriques de coupe sont la
+            # moyenne des coupes montrées ; slice_index est le même pour tous les générateurs
+            # d'un patient, ce qui garde la comparaison à anatomie égale (spearman_intra).
+            item_id = f"{name}_stack_{style_name}"
+            image_path = renders_dir / f"{item_id}.png"
+            pairs = [render_one(z) for z in slices]
+            if source is not None:   # IRM en haut, sCT en bas
+                image = render.grid([[mri for mri, _ in pairs], [sct_image for _, sct_image in pairs]])
+            else:
+                image = render.side_by_side(*[sct_image for _, sct_image in pairs])
+            image.save(image_path)
+            per_slice = [metrics.all_metrics(sct[z], ct[z], mask[z], suffix="_slice") for z in slices]
             rows.append({
                 "item_id": item_id,
                 "image_path": image_path.relative_to(renders_dir.parent).as_posix(),
-                "split": split,
-                "patient_id": patient_id,
-                "center": center_of(patient_id),
-                "generator": generator,
+                "slice_index": "+".join(str(z) for z in slices),
+                "slice_position": "+".join(str(p) for p in config.SLICE_POSITIONS),
+                **common,
+                **{key: float(np.mean([m[key] for m in per_slice])) for key in per_slice[0]},
+            })
+            continue
+
+        for position, z in zip(config.SLICE_POSITIONS, slices):
+            item_id = f"{name}_z{z:03d}_{style_name}"
+            image_path = renders_dir / f"{item_id}.png"
+            mri, image = render_one(z)
+            (render.side_by_side(mri, image) if mri is not None else image).save(image_path)
+            rows.append({
+                "item_id": item_id,
+                "image_path": image_path.relative_to(renders_dir.parent).as_posix(),
                 "slice_index": z,
                 "slice_position": position,
-                "render_style": style_name,
-                **volume,
+                **common,
                 **metrics.all_metrics(sct[z], ct[z], mask[z], suffix="_slice"),
-                "maybe_seen_in_training": maybe_seen(generator, patient_id, split),
             })
     return rows
 

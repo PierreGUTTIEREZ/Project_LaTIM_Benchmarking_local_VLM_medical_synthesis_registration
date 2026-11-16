@@ -84,6 +84,8 @@ uv run python make_testbench.py --split val                 # rendu « gray » p
 uv run python make_testbench.py --split val --style rgb3    # rendu couleur recommandé pour MedGemma
 uv run python make_testbench.py --split val --style brain   # fenêtre cerveau (0 à 80 HU)
 uv run python make_testbench.py --split val --style mri_sct # IRM d'entrée à gauche, sCT à droite (consigne mri_pair_v1)
+uv run python make_testbench.py --split val --style sct3    # les 3 coupes d'un sCT sur une image, une note par sCT (consigne volume_v1)
+uv run python make_testbench.py --split val --style mri3_gray   # IRM en haut, sCT en bas, 3 hauteurs (aussi mri3_brain, mri3_rgb3)
 uv run python make_testbench.py                             # test, une fois les réglages fixés
 ```
 

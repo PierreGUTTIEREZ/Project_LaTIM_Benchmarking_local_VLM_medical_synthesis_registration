@@ -95,6 +95,18 @@ RENDER_STYLES = {
     # L'IRM d'entrée à gauche, le sCT (fenêtre large) à droite, sur une seule image de
     # 1024 × 512. À utiliser avec la consigne mri_pair_v1.
     "mri_sct": {"windows": [(-1000, 1000)], "size": 512, "with_source": True},
+    # Les 3 coupes (SLICE_POSITIONS) d'un même sCT côte à côte, de bas en haut, sur une seule
+    # image de 1536 × 512 : une note par sCT au lieu d'une par coupe. À utiliser avec la
+    # consigne volume_v1. Les métriques « _slice » sont alors la moyenne des 3 coupes.
+    "sct3": {"windows": [(-1000, 1000)], "size": 512, "stack": True},
+    # Une image par sCT : en haut l'IRM d'entrée, en bas le sCT, aux 3 hauteurs (SLICE_POSITIONS),
+    # soit 6 cases de 512 × 512 sur une image de 1536 × 1024. Trois codages du sCT (l'IRM reste
+    # en gris) : fenêtre large, fenêtre cerveau, et les 3 fenêtres en couleur de MedGemma.
+    # À utiliser avec les consignes mri3_* (pipeline/config.py).
+    "mri3_gray": {"windows": [(-1000, 1000)], "size": 512, "stack": True, "with_source": True},
+    "mri3_brain": {"windows": [(0, 80)], "size": 512, "stack": True, "with_source": True},
+    "mri3_rgb3": {"windows": [(-1024, 1024), (-135, 215), (0, 80)], "size": 512, "stack": True,
+                  "with_source": True},
 }
 DEFAULT_RENDER_STYLE = "gray"
 

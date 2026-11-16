@@ -55,4 +55,11 @@ bash run_all.sh val                       # mise au point du juge sur val (style
 bash run_all.sh test gray                 # résultats finaux, avec le style choisi sur val
 ```
 
+Pour comparer toutes les configurations du juge sur val (chaque rendu avec chacun de ses prompts, pour tous les VLM de `pipeline/config.py`), `run_tests.sh` lance toute la campagne et finit par le classement (`results/analysis/configurations_val.csv`) :
+
+```bash
+bash run_tests.sh plan    # ce qui va tourner, et la durée estimée
+bash run_tests.sh         # lance tout (reprend où il en était si on le relance)
+```
+
 Les métriques de dose (gamma, DVH) sont calculées par `sct_generation/dose.py`, à part : elles s'ajoutent à l'analyse sans refaire le benchmark (`DOSE=1 bash run_all.sh ...`, ou `dose.py` puis `analyze.py`).

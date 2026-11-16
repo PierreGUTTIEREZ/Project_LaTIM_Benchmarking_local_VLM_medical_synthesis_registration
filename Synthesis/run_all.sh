@@ -7,7 +7,8 @@
 #   bash run_all.sh test gray        # résultats finaux, avec le style choisi sur val
 #
 # Styles de rendu (sct_generation/config.py) : gray (fenêtre large), rgb3 (3 fenêtres en couleur,
-# 896 px), brain (fenêtre cerveau 0–80 HU), mri_sct (IRM d'entrée à gauche, sCT à droite).
+# 896 px), brain (fenêtre cerveau 0–80 HU), mri_sct (IRM d'entrée à gauche, sCT à droite),
+# sct3 (les 3 coupes d'un même sCT côte à côte : une note par sCT).
 #
 # Réglages facultatifs, à écrire devant la commande :
 #   RUN=unet_baseline          run du U-Net dont on prend les checkpoints (défaut : unet_baseline)
@@ -15,8 +16,9 @@
 #   MODELS="medgemma:latest"   limiter les VLM (défaut : MODELS de pipeline/config.py, le plus récent de chaque famille)
 #   PROMPTS="realism_v1 neutral_v1"
 #                              prompts à tester (défaut : DEFAULT_PROMPT de pipeline/config.py, ou
-#                              mri_pair_v1 pour le rendu mri_sct). Un prompt qui ne va pas avec un
+#                              mri_pair_v1 pour mri_sct, volume_v1 pour sct3). Un prompt qui ne va pas avec un
 #                              rendu est sauté pour ce rendu (ex. mri_pair_v1 avec gray).
+#   PULL=1                     télécharger les VLM de MODELS pas encore installés
 #   DOSE=1                     calculer aussi les métriques de dose (dose.py, long, sur le processeur)
 #
 # Relancer la même commande retente les images restées en erreur (réponse coupée, erreur 500
@@ -24,7 +26,7 @@
 #
 # Comparer les prompts et les rendus sur val (chaque prompt multiplie la durée du benchmark) :
 #   PROMPTS="realism_v1 neutral_v1 brain_rubric_v1 defects_v1" bash run_all.sh val gray brain
-#   bash run_all.sh val mri_sct
+#   bash run_all.sh val mri_sct sct3
 # puis lire results/analysis/configurations.csv (écrit par pipeline/compare.py).
 #
 # Essai complet rapide, à faire avant les longs calculs :
@@ -61,6 +63,10 @@ if [[ -n "${MODELS:-}" ]]; then
     VLMS=(--models "${VLMS[@]}")
 fi
 read -r -a PROMPT_NAMES <<< "${PROMPTS:-}"
+PULL_ARG=()
+if [[ "${PULL:-0}" == "1" ]]; then
+    PULL_ARG=(--pull)
+fi
 
 SYNTHESIS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 step() { echo; echo "=== $(date '+%H:%M:%S')  $*"; }
@@ -98,11 +104,11 @@ for style in "${STYLES[@]}"; do
 
     if [[ ${#PROMPT_NAMES[@]} -eq 0 ]]; then
         step "4/4  Benchmark des VLM, style $style (benchmark.py)"
-        uv run python benchmark.py --testbench "$testbench" "${VLMS[@]}"
+        uv run python benchmark.py --testbench "$testbench" "${PULL_ARG[@]}" "${VLMS[@]}"
     fi
     for prompt in "${PROMPT_NAMES[@]}"; do
         step "4/4  Benchmark des VLM, style $style, prompt $prompt (benchmark.py)"
-        uv run python benchmark.py --testbench "$testbench" --prompt "$prompt" --skip-incompatible "${VLMS[@]}"
+        uv run python benchmark.py --testbench "$testbench" --prompt "$prompt" --skip-incompatible "${PULL_ARG[@]}" "${VLMS[@]}"
     done
 
     step "     Analyse, style $style (analyze.py)"

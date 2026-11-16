@@ -24,8 +24,12 @@ Toutes les commandes se lancent **sur la station**, depuis ce dossier (`cd Synth
 | `brain_rubric_v1` | barème par tranches de 20 points et points à regarder sur un crâne |
 | `defects_v1` | partir de 100 et retirer des points par défaut trouvé |
 | `mri_pair_v1` | rendu `mri_sct` seulement : l'IRM à gauche, le sCT à droite, le sCT est-il cohérent avec l'IRM ? |
+| `volume_v1` | rendu `sct3` seulement : les 3 coupes d'un même sCT côte à côte, une note pour tout le scanner |
+| `mri3_realism_v1`, `mri3_consistency_v1`, `mri3_rubric_v1`, `mri3_defects_v1`, `mri3_neutral_v1` | rendus `mri3_gray`, `mri3_brain`, `mri3_rgb3` seulement : l'IRM en haut, le sCT en bas aux 3 hauteurs ; mêmes idées que realism_v1, mri_pair_v1, brain_rubric_v1, defects_v1 et neutral_v1, et le même texte pour les trois couleurs |
 
-`benchmark.py` refuse un prompt qui ne va pas avec le rendu du banc d'essai (`PROMPT_STYLES` dans `config.py`) et prend `mri_pair_v1` tout seul sur un banc d'essai `mri_sct`. On ne modifie jamais un prompt déjà utilisé : on en ajoute un nouveau (`_v2`), sinon les anciennes notes ne correspondent plus au texte.
+`benchmark.py` refuse un prompt qui ne va pas avec le rendu du banc d'essai (`PROMPT_STYLES` dans `config.py`) et prend tout seul `mri_pair_v1` sur un banc d'essai `mri_sct` et `volume_v1` sur un banc d'essai `sct3`.
+
+Avec `sct3`, l'unité n'est plus la coupe mais le sCT : 270 images sur val au lieu de 810. Dans le leaderboard, `spearman_mae_hu_slice` compare alors la note à la MAE moyenne des 3 coupes montrées, et `correlations.csv` donne aussi la corrélation avec la MAE du volume entier (`mae_hu`) et la dose. `spearman_intra` reste la comparaison à anatomie égale : les 10 sCT d'un même patient. On ne modifie jamais un prompt déjà utilisé : on en ajoute un nouveau (`_v2`), sinon les anciennes notes ne correspondent plus au texte.
 
 ## Gérer les modèles
 

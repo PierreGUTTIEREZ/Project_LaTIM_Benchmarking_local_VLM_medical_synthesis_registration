@@ -77,7 +77,7 @@
 \begin{abstract}
 \noindent\textbf{Contexte.} En radiothérapie guidée par la seule IRM, un CT synthétique (sCT) remplace le scanner de planification. Juger sa qualité suppose normalement le vrai CT, qui est justement absent en routine. Nous évaluons si des modèles vision--langage (VLM) exécutés localement peuvent servir de juges automatiques, à l'aveugle, de la qualité de sCT.
 \textbf{Méthodes.} À partir de SynthRAD2023 (tâche 1, cerveau), nous avons construit un banc d'essai de 270 sCT par partie (27 patients $\times$ 10 générateurs), de qualité volontairement variée : sept checkpoints d'un U-Net 2D entraîné par nos soins et trois modèles pré-entraînés publiés (FedSynthCT-Brain). Chaque sCT est caractérisé par des métriques image (MAE, PSNR, SSIM) et dosimétriques (gamma 2\,\%/2\,mm, écarts de DVH, en photons et en protons). Trois coupes axiales par sCT, soit 810 images par partie, ont été notées de 0 à 100 par \nModelsVal{} VLM locaux (Ollama, sortie JSON imposée, température nulle) selon deux rendus. Le juge est évalué par la corrélation de rang orientée entre sa note et la MAE de la coupe, avec des intervalles de confiance par bootstrap sur les patients, l'AUROC et le gain d'un filtrage.
-\textbf{Résultats.} Sur la validation, le meilleur juge est \bestVal{} ($\rhot$~= \bestValRho{}, AUROC = \bestValAuroc{}). Il est significativement meilleur que tous les autres. MedGemma 4B, modèle médical de 4 milliards de paramètres, est deuxième ($\rhot$~= \medValRho{}) et le seul juge confirmé sur le test ($\rhot$~= \medTestRho{}), pour 0,5\,s et 3,4\,Go par image. À l'échelle des générateurs, ces juges classent presque parfaitement les modèles de synthèse ($\rho = 0{,}81$ à $0{,}87$), mais à l'échelle d'une image le signal reste modeste. Plusieurs VLM sont inutilisables (note constante, inversion, boucles de génération), et l'effet du rendu dépend fortement du modèle. Les notes des VLM suivent moins bien la dose que l'apparence de l'image.
+\textbf{Résultats.} Sur la validation, le meilleur juge est \bestVal{} ($\rhot$~= \bestValRho{}, AUROC = \bestValAuroc{}), significativement devant tous les autres. MedGemma 4B, modèle médical de 4 milliards de paramètres, est deuxième ($\rhot$~= \medValRho{}). Sur le test, les deux juges sont confirmés et à égalité ($\rhot$~= \bestTestRho{} et \medTestRho{}) ; MedGemma 4B ne demande que 0,5\,s et 3,4\,Go par image. À l'échelle des générateurs, ces juges classent presque parfaitement les modèles de synthèse ($\rho = 0{,}81$ à $0{,}87$), mais à l'échelle d'une image le signal reste modeste. Plusieurs VLM sont inutilisables (note constante, inversion, boucles de génération), et l'effet du rendu dépend fortement du modèle. Les notes des VLM suivent moins bien la dose que l'apparence de l'image.
 \textbf{Conclusion.} Un VLM local, sans entraînement spécifique, fournit un signal de qualité réel mais faible : utile pour comparer des modèles de synthèse ou écarter grossièrement les pires sCT, insuffisant pour accepter ou refuser un sCT individuel en clinique.
 \end{abstract}
 
@@ -200,11 +200,11 @@ pour une ou trois fenêtres $[a_k, b_k]$. Deux rendus sont comparés : \textbf{g
 
 \subsection{Juges VLM}
 \label{sec:juges}
-Dix VLM ouverts, exécutés localement par Ollama~\cite{ollama} sur une RTX~5090 (32\,Go), ont été testés (\cref{tab:modeles}). Chaque image est envoyée avec la même consigne (\emph{prompt}) \texttt{realism\_v1} (\cref{app:prompts}), qui demande d'évaluer le réalisme anatomique et l'absence d'artefacts, et de rendre une note de 0 à 100 avec une courte justification. La sortie est contrainte par un schéma JSON (paramètre \texttt{format} d'Ollama, \texttt{score} entier dans $[0,100]$ et \texttt{reason}), à température nulle avec une graine fixe. Une réponse est plafonnée à 2\,048 jetons. Une réponse coupée à ce plafond, refusée par le serveur ou sans justification est comptée comme un échec. Les modèles sont chargés un par un en mémoire GPU, et la latence et la VRAM de chaque requête sont enregistrées. Au total, \nJudgements{} requêtes ont été journalisées.
+Dix VLM ouverts, exécutés localement par Ollama~\cite{ollama} sur une RTX~5090 (32\,Go), ont été testés (\cref{tab:modeles}). Chaque image est envoyée avec la même consigne (\emph{prompt}) \texttt{realism\_v1} (\cref{app:prompts}), qui demande d'évaluer le réalisme anatomique et l'absence d'artefacts, et de rendre une note de 0 à 100 avec une courte justification. La sortie est contrainte par un schéma JSON (paramètre \texttt{format} d'Ollama, \texttt{score} entier dans $[0,100]$ et \texttt{reason}), à température nulle avec une graine fixe. Une réponse est plafonnée à 2\,048 jetons, et à 8\,192 pour les modèles qui « réfléchissent » avant de répondre (Qwen3-VL, Qwen3.8, Gemma 4), dont le raisonnement caché compte dans ce plafond. Une réponse coupée, refusée par le serveur ou sans justification est un échec. L'image est alors retentée, deux fois au plus : d'abord avec un message système qui rappelle le format JSON attendu, puis avec en plus une température de 0,7 et une pénalité de répétition. Le numéro de l'essai est enregistré ; \nRetried{} notes, toutes de Qwen3-VL 8B, ont été obtenues ainsi. La version exacte de chaque modèle (empreinte Ollama) est enregistrée. Les modèles sont chargés un par un en mémoire GPU, et la latence et la VRAM de chaque requête sont enregistrées. Au total, \nJudgements{} requêtes ont été journalisées.
 
 \begin{table}[t]
 \centering\footnotesize
-\caption{VLM évalués. Taille en milliards de paramètres (B), d'après le tag Ollama ; n.\,r. : non relevée.}
+\caption{VLM évalués. Taille en milliards de paramètres (B). Tous sont quantifiés sur 4 bits.}
 \label{tab:modeles}
 \begin{tabular}{llrll}
 \toprule
@@ -215,7 +215,7 @@ Modèle (tag Ollama) & Famille & Taille & Type & Remarque \\
 \texttt{minicpm-v:8b} & MiniCPM-V~\cite{yao2024minicpmv} & 8\,B & généraliste & bon rapport qualité/taille \\
 \texttt{qwen3-vl:8b}, \texttt{qwen3-vl:30b} & Qwen3-VL~\cite{qwen3vl} & 8 / 30\,B & généraliste & 30B : mélange d'experts \\
 \texttt{qwen3.8:27b} & Qwen3.8 & 27\,B & généraliste & mode « réflexion » \\
-\texttt{gemma4:latest} & Gemma 4 & n.\,r. & généraliste & génération récente \\
+\texttt{gemma4:latest} & Gemma 4 & 8\,B & généraliste & génération récente \\
 \texttt{medgemma:latest} & MedGemma~\cite{sellergren2025medgemma} & 4\,B & \textbf{médical} & images médicales 2D \\
 \texttt{medgemma:27b} & MedGemma & 27\,B & \textbf{médical} & version plus grande \\
 \bottomrule
@@ -297,7 +297,7 @@ Les trois métriques image sont presque redondantes (MAE--SSIM : \corrMaeSsim{},
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/distributions_val_gray.pdf}
-\caption{Distribution des notes de chaque VLM (validation, rendu gray, 810 images, sauf Qwen3-VL 8B : 638 et MiniCPM-V 8B : 56, à cause des erreurs). Plusieurs modèles n'utilisent que quelques valeurs, voire une seule.}
+\caption{Distribution des notes de chaque VLM (validation, rendu gray, 810 images, sauf MiniCPM-V 8B : 38, à cause de ses échecs). Plusieurs modèles n'utilisent que quelques valeurs, voire une seule.}
 \label{fig:distributions}
 \end{figure}
 
@@ -305,7 +305,7 @@ Avant toute corrélation, il faut vérifier que les juges répondent et qu'ils \
 \begin{itemize}
   \item \textbf{Note constante.} Moondream donne 0 à toutes les images, avec la justification « \emph{not realistic} ». MedGemma 27B donne 75 à 99,8\,\% des images (écart-type \medBigStd{}), avec des justifications pourtant détaillées et variées. LLaVA 13B donne 80 à 86\,\% des images.
   \item \textbf{Complaisance.} LLaVA 7B donne 100 à 75\,\% des images et affirme l'absence d'artefact dans 92\,\% de ses justifications, y compris pour 93\,\% des sCT de l'époque 1 (\cref{fig:justifications}a). Il recopie souvent la liste d'artefacts de la consigne pour dire qu'aucun n'est présent.
-  \item \textbf{Échecs de génération} (\cref{tab:erreurs}). MiniCPM-V 8B ne donne une note valable que pour 23\,\% des images : il part en boucle (arrêt par Ollama ou plafond de jetons atteint) ou rend une justification vide. Qwen3-VL 8B atteint le plafond de 2\,048 jetons sur 17\,\% des images, probablement à cause de son raisonnement interne, qui compte dans ce plafond.
+  \item \textbf{Échecs de génération} (\cref{tab:erreurs}). MiniCPM-V 8B ne donne une note valable que pour 23\,\% des images : il part en boucle (arrêt par Ollama ou plafond de jetons atteint) ou rend une justification vide. Qwen3-VL 8B atteignait le plafond de 2\,048 jetons sur 10\,\% des images, à cause de son raisonnement caché : avec un plafond de 8\,192 jetons et les nouveaux essais, il les note désormais toutes. MiniCPM-V 8B n'a pas été relancé.
 \end{itemize}
 Qwen3-VL 30B, Qwen3.8 27B et Gemma 4 utilisent au contraire 20 à 26 valeurs différentes. MedGemma 4B n'en utilise que quatre (65, 75, 85 et 90, dont 85 pour 69\,\% des images), ce qui crée beaucoup d'ex aequo. Cela limite mécaniquement sa corrélation de rang et son intérêt pour le filtrage (\cref{sec:filtrage}).
 
@@ -340,7 +340,7 @@ Qwen3-VL 30B, Qwen3.8 27B et Gemma 4 utilisent au contraire 20 à 26 valeurs dif
 \tablefile{leaderboard_val_rgb3}
 \end{table}
 
-Avec le rendu gray, \textbf{\bestVal{}} est le meilleur juge (\cref{fig:forest,tab:lb-gray}) : $\rhot$~= \bestValRho{}, $\rho_\text{intra}$~= \bestValIntra{}, AUROC = \bestValAuroc{}, gain de filtrage $G$~= \bestValGain{}. Les comparaisons appariées montrent qu'il est significativement meilleur que \emph{chacun} des neuf autres juges (\cref{tab:pairwise}), y compris MedGemma 4B ($\Delta\rhot = 0{,}09$ [0,02~; 0,16]). MedGemma 4B est deuxième ($\rhot$~= \medValRho{}). Aucun autre juge ne dépasse 0,2 : LLaVA 7B atteint 0,13. Deux juges sont même significativement \emph{inversés} avec ce rendu : Qwen3.8 27B ($-0{,}19$) et Qwen3-VL 8B ($-0{,}15$) donnent en moyenne de meilleures notes aux pires coupes.
+Avec le rendu gray, \textbf{\bestVal{}} est le meilleur juge (\cref{fig:forest,tab:lb-gray}) : $\rhot$~= \bestValRho{}, $\rho_\text{intra}$~= \bestValIntra{}, AUROC = \bestValAuroc{}, gain de filtrage $G$~= \bestValGain{}. Les comparaisons appariées montrent qu'il est significativement meilleur que \emph{chacun} des neuf autres juges (\cref{tab:pairwise}), y compris MedGemma 4B ($\Delta\rhot = 0{,}09$ [0,02~; 0,16]). MedGemma 4B est deuxième ($\rhot$~= \medValRho{}). Aucun autre juge ne dépasse 0,2 : LLaVA 7B atteint 0,13. Deux juges sont même significativement \emph{inversés} avec ce rendu : Qwen3.8 27B ($-0{,}19$) et Qwen3-VL 8B ($-0{,}14$) donnent en moyenne de meilleures notes aux pires coupes.
 
 \begin{table}[H]
 \centering
@@ -350,7 +350,7 @@ Avec le rendu gray, \textbf{\bestVal{}} est le meilleur juge (\cref{fig:forest,t
 \end{table}
 
 \begin{retenir}
-Sur la validation, \bestVal{} est le meilleur juge, significativement. Mais même lui n'explique qu'une petite part du classement des images : $\rhot \approx 0{,}36$, AUROC $\approx 0{,}67$. Le modèle médical MedGemma 4B arrive deuxième, devant des généralistes deux à sept fois plus gros.
+Sur la validation, \bestVal{} est le meilleur juge, significativement. Mais même lui n'explique qu'une petite part du classement des images : $\rhot \approx 0{,}36$, AUROC $\approx 0{,}67$. Le modèle médical MedGemma 4B arrive deuxième, devant des généralistes deux à sept fois plus gros ; sur le test, l'écart entre les deux disparaît (\cref{sec:test}).
 \end{retenir}
 
 \subsection{L'effet du rendu dépend du modèle}
@@ -363,18 +363,25 @@ Sur la validation, \bestVal{} est le meilleur juge, significativement. Mais mêm
 \tablefile{delta_style}
 \end{table}
 
-Le rendu change radicalement le comportement de certains juges (\cref{fig:forest,tab:delta}). Le codage rgb3 « retourne » les deux modèles Qwen inversés en gray : $+0{,}44$ pour Qwen3.8 27B, qui passe de $-0{,}19$ à $+0{,}25$, et $+0{,}43$ pour Qwen3-VL 8B. Il améliore aussi LLaVA 13B, Gemma 4 et MedGemma 27B. À l'inverse, il fait perdre tout signal à MedGemma 4B ($-0{,}28$, de 0,27 à $-0{,}01$) et inverse LLaVA 7B ($-0{,}36$). Le meilleur juge, \bestVal{}, est insensible au rendu ($-0{,}01$ [$-0{,}09$~; 0,06]).
+Le rendu change radicalement le comportement de certains juges (\cref{fig:forest,tab:delta}). Le codage rgb3 « retourne » les deux modèles Qwen inversés en gray : $+0{,}44$ pour Qwen3.8 27B, qui passe de $-0{,}19$ à $+0{,}25$, et $+0{,}39$ pour Qwen3-VL 8B. Il améliore aussi LLaVA 13B, Gemma 4 et MedGemma 27B. À l'inverse, il fait perdre tout signal à MedGemma 4B ($-0{,}28$, de 0,27 à $-0{,}01$) et inverse LLaVA 7B ($-0{,}36$). Le meilleur juge, \bestVal{}, est insensible au rendu ($-0{,}02$ [$-0{,}09$~; 0,07]). Sur le test, l'effet se reproduit pour les deux modèles Qwen : $+0{,}47$ [0,40~; 0,55] pour Qwen3.8 27B et $+0{,}37$ [0,27~; 0,47] pour Qwen3-VL 8B (\cref{tab:lb-test-rgb3}).
 
 Ce résultat est contre-intuitif : MedGemma, le modèle pour lequel le codage rgb3 a été conçu, est le seul juge sérieux qu'il dégrade. Une explication possible, non vérifiée ici, est que la version MedGemma~1 distribuée par Ollama a surtout vu des coupes de CT en niveaux de gris, le codage multi-fenêtres étant associé à MedGemma~1.5 et à son format multi-coupes~\cite{medgemma15}. En pratique, \textbf{le rendu doit être choisi pour chaque modèle}, sur la validation.
 
-\subsection{Le test confirme MedGemma 4B}
+\subsection{Le test confirme les deux meilleurs juges}
 \label{sec:test}
 
 \begin{table}[t]
 \centering
-\caption{Leaderboard du test (rendu gray, 27 patients jamais vus). Seuls les modèles dont le benchmark de test est complet sont listés (voir l'encadré « Limite »).}
+\caption{Leaderboard du test (rendu gray, 27 patients jamais vus, 810 images par VLM).}
 \label{tab:lb-test}
 \tablefile{leaderboard_test}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Test en rgb3, pour les deux modèles dont le meilleur rendu sur la validation est rgb3 (mêmes colonnes que le \cref{tab:lb-test}).}
+\label{tab:lb-test-rgb3}
+\tablefile{leaderboard_test_rgb3}
 \end{table}
 
 \begin{figure}[t]
@@ -392,11 +399,20 @@ Ce résultat est contre-intuitif : MedGemma, le modèle pour lequel le codage rg
 \caption{Stabilité et pouvoir de discrimination des juges.}
 \end{figure}
 
-Sur le test, MedGemma 4B atteint $\rhot$~= \medTestRho{}, $\rho_\text{gén}$~= \medTestGen{}, AUROC = \medTestAuroc{} et un gain de filtrage $G$~= \medTestGain{} (\cref{tab:lb-test}). Les \commonValTest{} modèles évalués sur les deux parties gardent le même ordre et des corrélations compatibles (\cref{fig:valtest}) : le classement obtenu sur la validation se généralise à des patients nouveaux.
+Le test, lancé une seule fois avec les réglages choisis sur la validation, confirme le classement (\cref{tab:lb-test,fig:valtest}). \bestVal{} obtient $\rhot$~= \bestTestRho{}, $\rho_\text{intra}$~= \bestTestIntra{}, $\rho_\text{gén}$~= \bestTestGen{}, AUROC = \bestTestAuroc{} et un gain de filtrage $G$~= \bestTestGain{}. MedGemma 4B obtient $\rhot$~= \medTestRho{}, $\rho_\text{gén}$~= \medTestGen{}, AUROC = \medTestAuroc{} et $G$~= \medTestGain{}. Les \commonValTest{} juges gardent sur le test le même ordre que sur la validation, à une inversion près entre voisins proches, avec des corrélations compatibles : le classement se généralise à des patients nouveaux.
 
-\begin{limite}[Limite : benchmark de test incomplet]
-Le benchmark de test a été interrompu après les quatre premiers modèles (Moondream, MedGemma 4B, LLaVA 7B, Gemma 4), et Qwen3-VL 8B n'y a noté que 26 images. \textbf{Le meilleur juge de la validation, \bestVal{}, n'a donc pas été évalué sur le test}, ni Qwen3.8 27B, LLaVA 13B, MedGemma 27B et MiniCPM-V 8B. Sa première place repose sur la validation seule, où il a aussi été sélectionné : elle peut être légèrement optimiste (effet du gagnant). Compléter le test (environ 4\,h de calcul d'après les latences mesurées sur la validation) est la première chose à faire avant toute conclusion définitive (\cref{sec:perspectives}).
-\end{limite}
+Un résultat change toutefois : sur le test, \bestVal{} n'est plus meilleur que MedGemma 4B. La différence appariée vaut 0,00 [$-0{,}08$~; 0,08] (\cref{tab:pairwise-test}), alors qu'elle était de 0,09 [0,02~; 0,16] sur la validation. L'avance de \bestVal{} sur la validation était donc en partie un effet du gagnant : il y avait été sélectionné parmi vingt configurations. Il reste significativement meilleur que tous les autres juges. En rgb3, Qwen3.8 27B (0,25) et Qwen3-VL 8B (0,22) confirment eux aussi leur résultat de validation (\cref{tab:lb-test-rgb3}).
+
+\begin{table}[H]
+\centering
+\caption{Comparaisons appariées avec \bestVal{} sur le test (gray) : différence de corrélation orientée et IC 95\,\% bootstrap.}
+\label{tab:pairwise-test}
+\tablefile{pairwise_test}
+\end{table}
+
+\begin{retenir}
+Sur des patients jamais vus, \bestVal{} et MedGemma 4B sont à égalité ($\rhot \approx 0{,}33$). Comme MedGemma 4B est huit fois plus léger en mémoire et trois fois plus rapide, c'est lui que nous recommandons comme juge par défaut.
+\end{retenir}
 
 \subsection{Un juge de modèles plutôt qu'un juge d'images}
 \label{sec:generateurs}
@@ -408,7 +424,7 @@ Le benchmark de test a été interrompu après les quatre premiers modèles (Moo
 \label{fig:generateurs}
 \end{figure}
 
-À l'échelle d'une image, les corrélations restent modestes. Mais en moyennant les notes par générateur, les bons juges classent presque parfaitement les dix modèles de synthèse : $\rho_\text{gén}$~= \bestValGen{} pour \bestVal{}, \medValGen{} pour MedGemma 4B sur la validation et \medTestGen{} sur le test (\cref{tab:lb-gray,tab:lb-test,fig:generateurs}). Le bruit d'un jugement individuel se moyenne sur les 81 images d'un générateur. Les modèles pré-entraînés Li, Fu et Spadea reçoivent des notes plus basses que le U-Net à MAE comparable, surtout chez Qwen3.8 27B : les juges réagissent à une différence de \emph{style} d'image, pas seulement d'erreur.
+À l'échelle d'une image, les corrélations restent modestes. Mais en moyennant les notes par générateur, les bons juges classent presque parfaitement les dix modèles de synthèse : $\rho_\text{gén}$~= \bestValGen{} pour \bestVal{}, \medValGen{} pour MedGemma 4B sur la validation, et respectivement \bestTestGen{} et \medTestGen{} sur le test (\cref{tab:lb-gray,tab:lb-test,fig:generateurs}). Le bruit d'un jugement individuel se moyenne sur les 81 images d'un générateur. Les modèles pré-entraînés Li, Fu et Spadea reçoivent des notes plus basses que le U-Net à MAE comparable, surtout chez Qwen3.8 27B : les juges réagissent à une différence de \emph{style} d'image, pas seulement d'erreur.
 
 La corrélation à anatomie égale est \emph{plus élevée} que la corrélation globale pour les meilleurs juges (0,46 contre 0,36 pour \bestVal{}, 0,38 contre 0,27 pour MedGemma 4B, en gray). Une partie du bruit vient donc du contenu de la coupe : certaines régions anatomiques ont une MAE élevée quel que soit le générateur, et le VLM ne le « sait » pas. Le \cref{tab:position} le confirme. MedGemma 4B est presque aveugle sur la coupe basse, où l'on trouve la base du crâne et les sinus ($\rhot = 0{,}11$), mais nettement meilleur sur la coupe haute (0,42). \bestVal{} est plus régulier.
 
@@ -429,7 +445,7 @@ La corrélation à anatomie égale est \emph{plus élevée} que la corrélation 
 \label{fig:filtrage}
 \end{figure}
 
-Garder la moitié des coupes les mieux notées par \bestVal{} fait passer la MAE moyenne de 136 à 114\,HU sur la validation, soit $G$~= \bestValGain{} du gain d'un oracle (\cref{fig:filtrage}). Avec MedGemma 4B, le gain est de 0,23 sur la validation et de 0,31 sur le test. La courbe de MedGemma 4B est plate tant que l'on garde moins de 60\,\% des coupes : ses quatre seules valeurs de note ne permettent pas de trier finement le haut du classement. Le filtrage est donc réel mais grossier : il écarte les sCT les plus mauvais, il ne sélectionne pas les meilleurs. Le protocole du vade-mecum prévoit ensuite de réentraîner un modèle sur les données filtrées : cette étape n'a pas été réalisée (\cref{sec:limites}).
+Garder la moitié des coupes les mieux notées par \bestVal{} fait passer la MAE moyenne de 136 à 114\,HU sur la validation, soit $G$~= \bestValGain{} du gain d'un oracle (\cref{fig:filtrage}). Avec MedGemma 4B, le gain est de 0,23 sur la validation et de 0,31 sur le test ; avec \bestVal{}, de \bestTestGain{} sur le test. La courbe de MedGemma 4B est plate tant que l'on garde moins de 60\,\% des coupes : ses quatre seules valeurs de note ne permettent pas de trier finement le haut du classement. Le filtrage est donc réel mais grossier : il écarte les sCT les plus mauvais, il ne sélectionne pas les meilleurs. Le protocole du vade-mecum prévoit ensuite de réentraîner un modèle sur les données filtrées : cette étape n'a pas été réalisée (\cref{sec:limites}).
 
 \subsection{Les juges suivent l'apparence plus que la dose}
 \label{sec:dose}
@@ -441,7 +457,7 @@ Garder la moitié des coupes les mieux notées par \bestVal{} fait passer la MAE
 \tablefile{dose_corr}
 \end{table}
 
-Les notes corrèlent mieux avec les métriques image du volume (MAE, SSIM : 0,21 à 0,42) qu'avec les métriques de dose (\cref{tab:dosecorr}). Avec le gamma protons, la métrique de dose la plus discriminante, on obtient 0,28 pour \bestVal{} et 0,15 à 0,17 pour MedGemma 4B. Avec l'écart de D98, toutes les valeurs sont inférieures ou égales à 0,12. C'est attendu : le VLM juge le réalisme visuel d'une coupe, alors que la dose dépend de la densité intégrée le long des faisceaux, en 3D. Un juge visuel ne peut pas remplacer une vérification dosimétrique.
+Les notes corrèlent mieux avec les métriques image du volume (MAE, SSIM : 0,21 à 0,42) qu'avec les métriques de dose (\cref{tab:dosecorr}). Avec le gamma protons, la métrique de dose la plus discriminante, on obtient 0,25 à 0,28 pour \bestVal{} et 0,15 à 0,17 pour MedGemma 4B. Avec l'écart de D98, toutes les valeurs sont inférieures ou égales à 0,17. C'est attendu : le VLM juge le réalisme visuel d'une coupe, alors que la dose dépend de la densité intégrée le long des faisceaux, en 3D. Un juge visuel ne peut pas remplacer une vérification dosimétrique.
 
 \subsection{Ce que disent les justifications}
 \label{sec:justif}
@@ -504,10 +520,10 @@ MedGemma 4B est de loin le juge le plus économe parmi ceux qui ont un signal : 
 \label{sec:discussion}
 
 \subsection{Réponse à la question de recherche}
-\textbf{Oui, partiellement.} Sans aucun entraînement spécifique et sans voir le vrai CT, deux VLM locaux sur dix produisent un signal de qualité significatif et stable : \bestVal{} et MedGemma 4B. Ce signal suffit à \emph{classer des modèles de synthèse} ($\rho_\text{gén} \ge 0{,}8$) et à écarter grossièrement les pires sCT (gain de filtrage de 0,2 à 0,4). Il est en revanche trop faible pour juger un sCT \emph{individuel} : avec une AUROC de 0,6--0,7, un tel juge accepterait ou refuserait à tort une proportion importante de sCT. Il ne reflète que partiellement la fidélité dosimétrique. Nous sommes loin des 0,902 de SegAE~\cite{chen2026segae}, et de sa vitesse : 0,06\,s par masque 3D, contre 1,8\,s par coupe 2D pour \bestVal{}, soit plus de 5\,s pour les trois coupes d'un sCT. La comparaison n'est cependant pas directe : SegAE est un juge \emph{entraîné} sur plus de quatre millions d'exemples pour une tâche précise (des masques), alors que nos VLM sont utilisés tels quels, en zéro-coup.
+\textbf{Oui, partiellement.} Sans aucun entraînement spécifique et sans voir le vrai CT, deux VLM locaux sur dix produisent un signal de qualité significatif, confirmé sur le test : \bestVal{} et MedGemma 4B, à égalité sur le test. Ce signal suffit à \emph{classer des modèles de synthèse} ($\rho_\text{gén} \ge 0{,}8$) et à écarter grossièrement les pires sCT (gain de filtrage de 0,2 à 0,4). Il est en revanche trop faible pour juger un sCT \emph{individuel} : avec une AUROC de 0,6--0,7, un tel juge accepterait ou refuserait à tort une proportion importante de sCT. Il ne reflète que partiellement la fidélité dosimétrique. Nous sommes loin des 0,902 de SegAE~\cite{chen2026segae}, et de sa vitesse : 0,06\,s par masque 3D, contre 1,8\,s par coupe 2D pour \bestVal{}, soit plus de 5\,s pour les trois coupes d'un sCT. La comparaison n'est cependant pas directe : SegAE est un juge \emph{entraîné} sur plus de quatre millions d'exemples pour une tâche précise (des masques), alors que nos VLM sont utilisés tels quels, en zéro-coup.
 
 \subsection{Modèle médical ou généraliste plus gros ?}
-L'hypothèse du vade-mecum reçoit une réponse nuancée. Le petit modèle médical MedGemma 4B fait au moins aussi bien que tous les généralistes de 7 à 27\,B, chacun pris dans son meilleur rendu, et reste le seul juge confirmé sur le test, pour un coût minimal. Mais il est battu par le plus gros généraliste, Qwen3-VL 30B. Et la version médicale de 27\,B s'effondre sur une note constante. Ni la spécialisation, ni la taille ne garantissent un bon juge : en gray, LLaVA 13B fait moins bien que LLaVA 7B, et Qwen3.8 27B est inversé. Ce qui distingue \bestVal{}, c'est sa capacité à \emph{utiliser toute l'échelle de notes} et à \emph{décrire des défauts précis} plutôt qu'à paraphraser la consigne. MedGemma 4B, lui, n'utilise que quatre notes, mais les attribue dans le bon ordre.
+L'hypothèse du vade-mecum reçoit une réponse nuancée. Le petit modèle médical MedGemma 4B fait au moins aussi bien que tous les généralistes de 7 à 27\,B, chacun pris dans son meilleur rendu, pour un coût minimal. Le plus gros généraliste, Qwen3-VL 30B, le devance sur la validation, mais pas sur le test, où ils sont à égalité. À performance égale, le modèle médical l'emporte donc par son coût. Et la version médicale de 27\,B s'effondre sur une note constante. Ni la spécialisation, ni la taille ne garantissent un bon juge : en gray, LLaVA 13B fait moins bien que LLaVA 7B, et Qwen3.8 27B est inversé. Ce qui distingue \bestVal{}, c'est sa capacité à \emph{utiliser toute l'échelle de notes} et à \emph{décrire des défauts précis} plutôt qu'à paraphraser la consigne. MedGemma 4B, lui, n'utilise que quatre notes, mais les attribue dans le bon ordre.
 
 \subsection{Pourquoi les juges échouent}
 Nous identifions quatre mécanismes, visibles directement dans les données :
@@ -515,40 +531,39 @@ Nous identifions quatre mécanismes, visibles directement dans les données :
   \item \textbf{L'ancrage sur une note par défaut} : 75 pour MedGemma 27B, 80 pour LLaVA 13B, 0 pour Moondream. La consigne donne les bornes 0 et 100 sans graduation intermédiaire, et certains modèles se replient sur une valeur « prudente ».
   \item \textbf{La complaisance envers la consigne} (biais de prompt signalé par le vade-mecum) : LLaVA 7B reprend la liste d'artefacts de la consigne pour affirmer leur absence et donne 100 dans 75\,\% des cas.
   \item \textbf{La sensibilité à la représentation de l'image}, qui peut inverser le signal d'un modèle (\cref{sec:rendu-res}).
-  \item \textbf{Les échecs de génération} sous contrainte JSON : boucles de MiniCPM-V, raisonnement trop long de Qwen3-VL 8B. Ils réduisent la couverture et peuvent biaiser l'échantillon noté.
+  \item \textbf{Les échecs de génération} sous contrainte JSON : boucles de MiniCPM-V, raisonnement trop long de Qwen3-VL 8B. Ils réduisent la couverture et peuvent biaiser l'échantillon noté. Un plafond de jetons plus haut pour les modèles qui réfléchissent, et de nouveaux essais avec un rappel du format, les ont corrigés pour Qwen3-VL 8B.
 \end{enumerate}
 Enfin, un VLM ne voit qu'une coupe 2D sans référence. Il ne peut pas savoir qu'un os est un peu trop peu dense, ce qui suffit pourtant à créer une erreur de dose en protons. Il juge le \emph{réalisme}, qui n'est qu'une condition nécessaire de la \emph{justesse}.
 
 \subsection{Limites}
 \label{sec:limites}
 \begin{itemize}
-  \item \textbf{Test incomplet} : le meilleur juge de la validation n'a pas été évalué sur le test (\cref{sec:test}).
   \item \textbf{Une seule consigne} (\texttt{realism\_v1}) a été évaluée. Deux variantes ont été préparées (barème explicite, recherche de défauts, \cref{app:prompts}) mais non testées. Le réglage a porté uniquement sur le rendu.
-  \item \textbf{Comparaisons multiples} : 20 configurations (modèle, rendu) ont été comparées sur la validation sans correction. Les intervalles sont descriptifs, et le meilleur juge peut bénéficier d'un effet du gagnant.
+  \item \textbf{Comparaisons multiples} : 20 configurations (modèle, rendu) ont été comparées sur la validation sans correction. Les intervalles sont descriptifs ; l'effet du gagnant s'observe d'ailleurs sur le test, où l'avance de \bestVal{} disparaît.
   \item \textbf{Taille de l'échantillon} : 27 patients par partie. Les intervalles de confiance restent larges : $\pm 0{,}07$ pour le meilleur juge, $\pm 0{,}09$ en moyenne.
-  \item \textbf{Échecs non aléatoires} : en rgb3, Qwen3-VL 8B échoue sur 2\,\% des sCT de l'époque 1 mais sur 22\,\% de ceux de l'époque 100. Les bonnes images sont donc sous-représentées dans sa corrélation.
+  \item \textbf{Nouveaux essais} : \nRetried{} notes de Qwen3-VL 8B ont été obtenues avec un message système et, pour 2 d'entre elles, à température non nulle. Avant ces essais, ses échecs n'étaient pas aléatoires (2\,\% des sCT de l'époque 1, 22\,\% de l'époque 100 en rgb3) ; sa corrélation n'a presque pas changé une fois la couverture complète ($-0{,}15 \rightarrow -0{,}14$ en gray, $0{,}23 \rightarrow 0{,}24$ en rgb3).
   \item \textbf{Banc d'essai} : pas de sCT de qualité état de l'art (MAE $< 70$\,HU en moyenne), pas de défauts « cliniques » ciblés (os manquant, sinus rempli). Les juges n'ont donc pas été testés sur la distinction la plus utile en pratique, entre « bon » et « très bon ».
   \item \textbf{Métrique de référence 2D} : la MAE d'une coupe est une cible bruitée (sensible au contenu anatomique), qui explique une partie des corrélations modestes.
   \item \textbf{Dose} : la cible sphérique, la prescription et les faisceaux sont synthétiques. Ils mesurent l'effet des erreurs du sCT sur un plan réaliste, pas sur le plan réel du patient.
   \item \textbf{Boucle de filtrage incomplète} : le gain est mesuré sur la MAE des sCT gardés, sans réentraînement d'un modèle sur les données filtrées.
-  \item \textbf{Versions des modèles} : les tags Ollama (par ex. \texttt{latest}) évoluent. Il faudra enregistrer leurs empreintes (\texttt{ollama list}) pour une reproductibilité stricte.
+  \item \textbf{Versions des modèles} : les tags Ollama (par ex. \texttt{latest}) évoluent. Les empreintes sont enregistrées dans \texttt{results/ollama\_models.csv}, mais seulement depuis le dernier passage : les premières notes ont pu être obtenues avec une version antérieure. La version de MedGemma (1 ou 1.5) reste à confirmer, ce qui laisse ouverte l'explication de l'effet du rendu.
 \end{itemize}
 
 \subsection{Perspectives}
 \label{sec:perspectives}
 \begin{enumerate}
-  \item \textbf{Compléter le test} avec les six modèles manquants, au moins \bestVal{}, Qwen3.8 27B (en rgb3) et Qwen3-VL 8B (en rgb3), chacun avec le rendu choisi sur la validation : \texttt{bash run\_all.sh test gray}, puis le même en rgb3 pour les modèles concernés.
-  \item \textbf{Rattraper les échecs techniques.} Le pipeline retente désormais une image en échec, jusqu'à deux fois : rappel du format JSON attendu, puis un peu d'aléa et une pénalité de répétition. Les modèles qui réfléchissent reçoivent un plafond de 8\,192 jetons. L'essai qui a donné la note est enregistré. Relancer la validation pour Qwen3-VL 8B et MiniCPM-V 8B corrigerait leur couverture, et donc le biais signalé plus haut.
+  \item \textbf{Retenir MedGemma 4B} comme juge par défaut, en gray, et \bestVal{} comme second avis quand la VRAM le permet.
   \item \textbf{Améliorer la consigne} : barème explicite (\texttt{brain\_rubric\_v1}), recherche de défauts (\texttt{defects\_v1}), notation par paires (« laquelle des deux coupes est la plus réaliste ? »), qui évite le problème d'échelle.
   \item \textbf{Donner plus de contexte} : plusieurs coupes par sCT, ou l'IRM source à côté du sCT, puisque l'IRM est disponible en clinique, contrairement au CT.
   \item \textbf{Combiner les juges} (moyenne des rangs de \bestVal{} et MedGemma 4B), ou calibrer leurs notes sur un petit ensemble annoté.
   \item \textbf{Adapter un juge} : un affinage léger de MedGemma 4B sur des paires (sCT, MAE), dans l'esprit de SegAE, est la piste la plus prometteuse pour franchir le plafond du zéro-coup.
   \item \textbf{Étendre} à la tâche CBCT\,$\rightarrow$\,CT de SynthRAD2023, et réaliser la boucle de filtrage complète avec réentraînement.
+  \item \textbf{Relancer MiniCPM-V 8B} avec les nouveaux essais, pour savoir si ses échecs viennent du modèle ou de la contrainte JSON.
 \end{enumerate}
 
 % ==================================================================================
 \section{Conclusion}
-Nous avons construit un banc d'essai contrôlé de CT synthétiques et évalué à l'aveugle dix VLM locaux comme juges de leur qualité. Deux modèles se dégagent : \bestVal{}, le plus performant ($\rhot = 0{,}36$), et MedGemma 4B, un peu moins bon mais confirmé sur le test et huit fois moins gourmand en mémoire. Leur signal est réel mais faible à l'échelle d'une image, fort à l'échelle d'un modèle de synthèse, et plus lié à l'apparence qu'à la dose. Les VLM locaux sont donc aujourd'hui des outils d'aide utiles pour comparer des méthodes de synthèse ou trier grossièrement des données, pas des substituts à une vérification dosimétrique. Le choix du rendu et la formulation de la consigne pèsent autant que le choix du modèle, et doivent être réglés sur une validation distincte, comme nous l'avons fait.
+Nous avons construit un banc d'essai contrôlé de CT synthétiques et évalué à l'aveugle dix VLM locaux comme juges de leur qualité. Deux modèles se dégagent : \bestVal{}, le meilleur sur la validation ($\rhot = 0{,}36$), et MedGemma 4B, à égalité avec lui sur le test ($\rhot \approx 0{,}33$) et huit fois moins gourmand en mémoire. Leur signal est réel mais faible à l'échelle d'une image, fort à l'échelle d'un modèle de synthèse, et plus lié à l'apparence qu'à la dose. Les VLM locaux sont donc aujourd'hui des outils d'aide utiles pour comparer des méthodes de synthèse ou trier grossièrement des données, pas des substituts à une vérification dosimétrique. Le choix du rendu et la formulation de la consigne pèsent autant que le choix du modèle, et doivent être réglés sur une validation distincte, comme nous l'avons fait.
 
 \bibliographystyle{unsrtnat}
 \bibliography{references}

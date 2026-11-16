@@ -375,7 +375,7 @@ def style_delta_table(val, rng, models):
     return raw
 
 
-def pairwise_table(data, reference, rng, models):
+def pairwise_table(data, reference, rng, models, stem="pairwise"):
     ref = data[data.model == reference][["item_id", "patient_id", "score", "mae_hu_slice"]]
     rows = []
     for model in models:
@@ -389,7 +389,7 @@ def pairwise_table(data, reference, rng, models):
         low, high = ci(boot_patients(both, stat, rng))
         rows.append([name(model), len(both), f"{fmt(stat(both))} [{fmt(low)} ; {fmt(high)}]",
                      "oui" if low > 0 else "non"])
-    write_table("pairwise", ["Comparé à", "$n$ appariées", rf"$\rho_\text{{{name(reference)}}} - \rho_\text{{VLM}}$ [IC 95\,\%]",
+    write_table(stem, ["Comparé à", "$n$ appariées", rf"$\rho_\text{{{name(reference)}}} - \rho_\text{{VLM}}$ [IC 95\,\%]",
                              "Différence significative"], rows, "lrcc")
 
 
@@ -687,20 +687,30 @@ def main():
                          key=lambda m: test_stats[m]["rho"], reverse=True)
     leaderboard_table(test_stats, leaderboard("test", "gray"), "leaderboard_test", test_models)
     common = val_test_figure(stats["gray"], test_stats)
+    # Tirages à part pour le test : ajouter le test ne change pas les intervalles de la validation.
+    rng_test = np.random.default_rng(SEED + 1)
+    pairwise_table(test, best_val, rng_test, test_models, stem="pairwise_test")
+    test_rgb3 = load("test", "rgb3")
+    rgb3_test_stats = {}
+    if test_rgb3 is not None:
+        rgb3_test_stats = judge_rows(test_rgb3, rng_test)
+        leaderboard_table(rgb3_test_stats, leaderboard("test", "rgb3"), "leaderboard_test_rgb3",
+                          sorted(rgb3_test_stats, key=lambda m: rgb3_test_stats[m]["rho"], reverse=True))
 
     # Figures d'analyse
     top_rgb3 = max(stats["rgb3"], key=lambda m: stats["rgb3"][m]["rho"] if m != best_val else -9) if "rgb3" in stats else None
     generator_score_figure([(val["gray"], best_val, "gray"), (val["gray"], "medgemma:latest", "gray"),
                             (val["rgb3"], top_rgb3, "rgb3")])
     filtering_figure([("Validation · gray", val["gray"], [best_val, "medgemma:latest", "llava:7b"]),
-                      ("Test · gray", test, ["medgemma:latest", "llava:7b", "gemma4:latest"])])
+                      ("Test · gray", test, [best_val, "medgemma:latest", "llava:7b"])])
     roc_figure(val["gray"], [best_val, "medgemma:latest", "llava:7b", "gemma4:latest"])
     cost_figure(stats)
     keyword_figure(val["gray"], [best_val, "medgemma:latest", "llava:7b", "gemma4:latest"], [best_val, "qwen3.8:27b"])
     error_table(judgements)
     position_table(val["gray"], [best_val, "medgemma:latest", "llava:7b", "gemma4:latest"])
     dose_corr_table(None, [(best_val, "gray", val["gray"]), ("medgemma:latest", "gray", val["gray"]),
-                           (top_rgb3, "rgb3", val["rgb3"]), ("medgemma:latest", "test, gray", test)])
+                           (top_rgb3, "rgb3", val["rgb3"]), (best_val, "test, gray", test),
+                           ("medgemma:latest", "test, gray", test)])
 
     # Chiffres cités dans le texte
     def rho_ci(s):
@@ -737,6 +747,12 @@ def main():
         "corrMaeGammaPr": f"{surrogates[('mae_hu', 'gamma_protons')]:.2f}".replace(".", ","),
         "corrGammaPhPr": f"{surrogates[('gamma_photons', 'gamma_protons')]:.2f}".replace(".", ","),
         "commonValTest": str(len(common)),
+        "bestTestRho": rho_ci(t[best_val]) if best_val in t else "--",
+        "bestTestIntra": f"{leaderboard('test', 'gray').set_index('model').loc[best_val, 'spearman_intra']:.2f}".replace(".", ",") if best_val in t else "--",
+        "bestTestGen": f"{t[best_val]['rho_gen']:.2f}".replace(".", ",") if best_val in t else "--",
+        "bestTestAuroc": f"{t[best_val]['auroc']:.2f}".replace(".", ",") if best_val in t else "--",
+        "bestTestGain": f"{t[best_val]['gain']:.2f}".replace(".", ",") if best_val in t else "--",
+        "nRetried": str(int((pd.to_numeric(judgements.get("attempt"), errors="coerce").fillna(1) > 1).sum())) if "attempt" in judgements else "0",
     }
     (HERE / "chiffres.tex").write_text(
         "% Fichier généré par make_figures.py : ne pas modifier à la main.\n"

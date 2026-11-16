@@ -89,6 +89,12 @@ RENDER_STYLES = {
     # Rendu recommandé par Google pour MedGemma : rouge = fenêtre large, vert = tissus mous,
     # bleu = cerveau, en 896 × 896.
     "rgb3": {"windows": [(-1024, 1024), (-135, 215), (0, 80)], "size": 896},
+    # Fenêtre « cerveau » des radiologues (0 à 80 HU) : l'os est blanc, l'air noir, et les
+    # erreurs de densité dans le cerveau deviennent très visibles.
+    "brain": {"windows": [(0, 80)], "size": 512},
+    # L'IRM d'entrée à gauche, le sCT (fenêtre large) à droite, sur une seule image de
+    # 1024 × 512. À utiliser avec la consigne mri_pair_v1.
+    "mri_sct": {"windows": [(-1000, 1000)], "size": 512, "with_source": True},
 }
 DEFAULT_RENDER_STYLE = "gray"
 

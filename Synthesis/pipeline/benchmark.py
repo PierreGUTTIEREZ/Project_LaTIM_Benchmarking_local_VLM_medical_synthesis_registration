@@ -90,7 +90,8 @@ def read_testbench(testbench_csv):
                 image_path = testbench_csv.parent / image_path
             if not image_path.exists():
                 missing.append(image_path)
-            items.append({"item_id": row["item_id"], "image_path": image_path})
+            items.append({"item_id": row["item_id"], "image_path": image_path,
+                          "render_style": row.get("render_style", "")})
 
     # Mieux vaut s'en rendre compte tout de suite qu'au bout de deux heures de benchmark.
     if missing:
@@ -153,6 +154,11 @@ def run_model(client, model, items, prompt_name, results_csv):
 
     profile = model_profile(client, model)
     save_profiles([profile])
+    if profile["capabilities"] and "vision" not in profile["capabilities"].split():
+        # Ex. un GGUF de Hugging Face dont Ollama n'a pas chargé la partie vision (mmproj) :
+        # le modèle répondrait sans voir l'image.
+        raise RuntimeError(f"Ollama ne voit pas de capacité « vision » pour {model} "
+                           f"(capacités : {profile['capabilities']}) : il ne pourrait pas lire les images.")
     budget = token_budget(model, profile)
     load_time, vram_gb = load_model(client, model)
     print(f"{model} chargé en {load_time:.1f} s ({vram_gb:.1f} Go de VRAM), "
@@ -240,15 +246,46 @@ def main():
     parser = argparse.ArgumentParser(description="Faire noter le banc d'essai par plusieurs VLM.")
     parser.add_argument("--testbench", default=config.TESTBENCH_CSV, help="CSV du banc d'essai")
     parser.add_argument("--models", nargs="+", default=config.MODELS, help="modèles à évaluer")
-    parser.add_argument("--prompt", default=config.DEFAULT_PROMPT, choices=config.PROMPTS)
+    parser.add_argument("--prompt", choices=config.PROMPTS,
+                        help="consigne (défaut : DEFAULT_PROMPT, ou celle qu'exige le rendu, ex. mri_pair_v1 pour mri_sct)")
     parser.add_argument("--output", default=config.DEFAULT_RESULTS_CSV, help="CSV de résultats")
     parser.add_argument("--pull", action="store_true", help="télécharger les modèles pas encore installés")
+    parser.add_argument("--skip-incompatible", action="store_true",
+                        help="si la consigne ne va pas avec le rendu, le dire et s'arrêter sans erreur (run_all.sh)")
     args = parser.parse_args()
 
     if args.testbench is None:
         parser.error("indiquer le banc d'essai avec --testbench (ou TESTBENCH_CSV dans config.py)")
 
-    run_benchmark(args.testbench, args.models, args.prompt, Path(args.output), args.pull)
+    styles = {item["render_style"] for item in read_testbench(args.testbench)} - {""}
+    prompt = args.prompt or default_prompt(styles)
+    problem = prompt_style_problem(prompt, styles)
+    if problem:
+        if args.skip_incompatible:
+            print(f"Sauté : {problem}")
+            return
+        raise SystemExit(problem)
+    run_benchmark(args.testbench, args.models, prompt, Path(args.output), args.pull)
+
+
+def default_prompt(styles):
+    """Consigne par défaut : celle qu'exige le rendu s'il en exige une, sinon DEFAULT_PROMPT."""
+    for prompt, allowed in config.PROMPT_STYLES.items():
+        if styles and styles <= allowed:
+            return prompt
+    return config.DEFAULT_PROMPT
+
+
+def prompt_style_problem(prompt, styles):
+    """Message d'erreur si la consigne ne va pas avec le rendu (ex. realism_v1 sur une image IRM + sCT), sinon None."""
+    allowed = config.PROMPT_STYLES.get(prompt)
+    if allowed is not None and not styles <= allowed:
+        return f"la consigne {prompt} ne va qu'avec le rendu {', '.join(sorted(allowed))}, pas {', '.join(sorted(styles))}."
+    reserved = {style for other, ok in config.PROMPT_STYLES.items() if other != prompt for style in ok}
+    if allowed is None and styles & reserved:
+        needed = [other for other, ok in config.PROMPT_STYLES.items() if styles & ok]
+        return f"le rendu {', '.join(sorted(styles & reserved))} demande la consigne {', '.join(needed)}, pas {prompt}."
+    return None
 
 
 if __name__ == "__main__":

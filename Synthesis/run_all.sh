@@ -6,19 +6,26 @@
 #   bash run_all.sh val gray         # un seul style
 #   bash run_all.sh test gray        # résultats finaux, avec le style choisi sur val
 #
+# Styles de rendu (sct_generation/config.py) : gray (fenêtre large), rgb3 (3 fenêtres en couleur,
+# 896 px), brain (fenêtre cerveau 0–80 HU), mri_sct (IRM d'entrée à gauche, sCT à droite).
+#
 # Réglages facultatifs, à écrire devant la commande :
 #   RUN=unet_baseline          run du U-Net dont on prend les checkpoints (défaut : unet_baseline)
 #   MAX_PATIENTS=2             limiter le nombre de patients (essai rapide)
-#   MODELS="medgemma:latest"   limiter les VLM (défaut : ceux de pipeline/config.py déjà installés)
-#   PROMPTS="realism_v1 brain_rubric_v1 defects_v1"
-#                              prompts à tester (défaut : DEFAULT_PROMPT de pipeline/config.py)
+#   MODELS="medgemma:latest"   limiter les VLM (défaut : MODELS de pipeline/config.py, le plus récent de chaque famille)
+#   PROMPTS="realism_v1 neutral_v1"
+#                              prompts à tester (défaut : DEFAULT_PROMPT de pipeline/config.py, ou
+#                              mri_pair_v1 pour le rendu mri_sct). Un prompt qui ne va pas avec un
+#                              rendu est sauté pour ce rendu (ex. mri_pair_v1 avec gray).
 #   DOSE=1                     calculer aussi les métriques de dose (dose.py, long, sur le processeur)
 #
 # Relancer la même commande retente les images restées en erreur (réponse coupée, erreur 500
 # « token repeat limit », justification vide), avec les nouveaux essais de pipeline/config.py.
 #
-# Comparer les trois prompts sur val (chaque prompt multiplie la durée du benchmark) :
-#   PROMPTS="realism_v1 brain_rubric_v1 defects_v1" bash run_all.sh val gray
+# Comparer les prompts et les rendus sur val (chaque prompt multiplie la durée du benchmark) :
+#   PROMPTS="realism_v1 neutral_v1 brain_rubric_v1 defects_v1" bash run_all.sh val gray brain
+#   bash run_all.sh val mri_sct
+# puis lire results/analysis/configurations.csv (écrit par pipeline/compare.py).
 #
 # Essai complet rapide, à faire avant les longs calculs :
 #   MAX_PATIENTS=2 bash run_all.sh val gray
@@ -95,11 +102,14 @@ for style in "${STYLES[@]}"; do
     fi
     for prompt in "${PROMPT_NAMES[@]}"; do
         step "4/4  Benchmark des VLM, style $style, prompt $prompt (benchmark.py)"
-        uv run python benchmark.py --testbench "$testbench" --prompt "$prompt" "${VLMS[@]}"
+        uv run python benchmark.py --testbench "$testbench" --prompt "$prompt" --skip-incompatible "${VLMS[@]}"
     done
 
     step "     Analyse, style $style (analyze.py)"
     uv run python analyze.py --testbench "$testbench"
 done
+
+step "     Comparaison de toutes les configurations testées (compare.py)"
+uv run python compare.py
 
 step "Terminé. Résultats dans $SYNTHESIS_DIR/results/analysis/"

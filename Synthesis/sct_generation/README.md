@@ -82,6 +82,8 @@ Le script appelle, patient par patient, celui de Vincent (`/home/student/SYNTHET
 ```bash
 uv run python make_testbench.py --split val                 # rendu « gray » par défaut
 uv run python make_testbench.py --split val --style rgb3    # rendu couleur recommandé pour MedGemma
+uv run python make_testbench.py --split val --style brain   # fenêtre cerveau (0 à 80 HU)
+uv run python make_testbench.py --split val --style mri_sct # IRM d'entrée à gauche, sCT à droite (consigne mri_pair_v1)
 uv run python make_testbench.py                             # test, une fois les réglages fixés
 ```
 

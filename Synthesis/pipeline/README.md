@@ -11,6 +11,21 @@ Toutes les commandes se lancent **sur la station**, depuis ce dossier (`cd Synth
 | `judge.py` | faire noter une image par un VLM (score 0–100 et justification, JSON imposé) |
 | `benchmark.py` | boucle complète : tous les modèles × toutes les images, vers un CSV |
 | `analyze.py` | rattache les notes aux métriques et produit le leaderboard des juges |
+| `compare.py` | rassemble les leaderboards de tous les rendus et prompts dans `results/analysis/configurations.csv` |
+
+## Modèles et prompts
+
+`MODELS` (dans `config.py`) ne garde que la version la plus récente de chaque famille : `qwen3.8:27b` (Qwen), `gemma4:latest` (Gemma), `medgemma:latest` (MedGemma, médical) et `llava:7b` (LLaVA, la baseline), plus `hf.co/mradermacher/WeVisOne-VL-4B-GGUF:Q4_K_M` (WeVisOne-VL 4B de Tencent, un Qwen3-VL affiné pour la détection et la segmentation, pris en GGUF sur Hugging Face car absent du catalogue Ollama). Environ 2 h 30 par couple (prompt, rendu) sur val, dont 1 h 10 pour Qwen3.8 et 55 min pour Gemma 4, qui réfléchissent avant de répondre. Pour garder aussi le meilleur juge du premier benchmark : `MODELS="qwen3.8:27b gemma4:latest medgemma:latest llava:7b qwen3-vl:30b"` (environ 30 min de plus). Un modèle qu'Ollama ne déclare pas capable de « vision » est sauté avec un message : c'est ce qui arriverait si la partie vision d'un GGUF de Hugging Face n'était pas chargée. La liste complète reste dans `MODELS_ALL`.
+
+| Prompt | Idée |
+|---|---|
+| `realism_v1` | réalisme global, avec une liste d'artefacts (prompt par défaut) |
+| `neutral_v1` | formulation neutre : « note la qualité de cette coupe », sans parler d'IA ni d'artefacts |
+| `brain_rubric_v1` | barème par tranches de 20 points et points à regarder sur un crâne |
+| `defects_v1` | partir de 100 et retirer des points par défaut trouvé |
+| `mri_pair_v1` | rendu `mri_sct` seulement : l'IRM à gauche, le sCT à droite, le sCT est-il cohérent avec l'IRM ? |
+
+`benchmark.py` refuse un prompt qui ne va pas avec le rendu du banc d'essai (`PROMPT_STYLES` dans `config.py`) et prend `mri_pair_v1` tout seul sur un banc d'essai `mri_sct`. On ne modifie jamais un prompt déjà utilisé : on en ajoute un nouveau (`_v2`), sinon les anciennes notes ne correspondent plus au texte.
 
 ## Gérer les modèles
 
@@ -33,7 +48,7 @@ uv run python judge.py medgemma:latest chemin/vers/image.png
 
 ## Lancer le banc d'essai
 
-Le banc d'essai est le `testbench.csv` produit par `sct_generation/make_testbench.py`. Seules ses deux premières colonnes, `item_id` et `image_path`, sont lues ici. On commence petit, sur val, avec le modèle le plus rapide :
+Le banc d'essai est le `testbench.csv` produit par `sct_generation/make_testbench.py`. Seules les colonnes `item_id`, `image_path` et `render_style` sont lues ici. On commence petit, sur val, avec le modèle le plus rapide :
 
 ```bash
 uv run python benchmark.py --testbench ../sct_generation/work/testbench/val/gray/testbench.csv --models medgemma:latest
@@ -110,6 +125,14 @@ Les corrélations sont **orientées** : +1 veut toujours dire « le VLM donne le
 | `latency_s_mean`, `vram_gb` | coût du juge |
 
 Si `sct_generation/dose.py` a tourné sur la même partie du split, ses métriques de dose (gamma, écarts de DVH, en photons et en protons) sont ajoutées automatiquement à `correlations.csv` et `generators.csv`. Il suffit de relancer `analyze.py`, sans refaire le benchmark.
+
+## Comparer les configurations
+
+```bash
+uv run python compare.py --split val
+```
+
+rassemble les `leaderboard.csv` de tous les dossiers `results/analysis/<split>_<style>/` dans `results/analysis/configurations_val.csv` (sans `--split` : `configurations.csv`, val et test), une ligne par (rendu, modèle, prompt), de la meilleure corrélation à la moins bonne. On choisit la configuration sur val, puis on lance le test une seule fois avec elle.
 
 La métrique de référence, le seuil d'acceptabilité, le nombre de tirages du bootstrap et la part gardée au filtrage se règlent dans la section « Analyse » de `config.py`.
 

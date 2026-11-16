@@ -300,12 +300,12 @@ async function main() {
   const iw = 7.7;
   s.addImage({ path: IMG("distributions_val_gray"), x: M, y: 1.55, w: iw, h: iw / 2.089, objectName: id("figure_distributions"),
     altText: "Histogrammes des notes de chaque VLM sur la validation, rendu gray." });
-  text(s, "Distribution des notes, validation, rendu gray (810 images par VLM ; Qwen3-VL 8B : 638 ; MiniCPM-V 8B : 56).",
+  text(s, "Distribution des notes, validation, rendu gray (810 images par VLM ; MiniCPM-V 8B : 38).",
     { x: M, y: 1.55 + iw / 2.089 + 0.1, w: iw, h: 0.5, fontSize: 11, color: C.accent6 });
   const fails = [
     ["Note constante", "Moondream : 0 partout. MedGemma 27B : 75 pour 99,8 % des images."],
     ["Complaisance", "LLaVA 7B : 100 pour 75 % des images, en recopiant la liste d'artefacts de la consigne."],
-    ["Boucles, coupures", "MiniCPM-V 8B : note valable pour 23 % des images. Qwen3-VL 8B : 17 % coupées (raisonnement trop long)."],
+    ["Boucles, coupures", "MiniCPM-V 8B : note valable pour 23 % des images. Qwen3-VL 8B : 10 % coupées, rattrapées par de nouveaux essais."],
   ];
   fails.forEach(([h, b], i) => {
     const y = 1.55 + i * 1.72;
@@ -372,39 +372,32 @@ async function main() {
 
   // Test
   s = pres.addSlide({ masterName: "CONTENU", sectionTitle: "Juges" });
-  s.addText("Le test confirme MedGemma 4B", { placeholder: "title" });
+  s.addText("Le test confirme les deux meilleurs juges", { placeholder: "title" });
   const common = D.common.slice().sort((a, b) => D.val.gray[a].rho - D.val.gray[b].rho);
   s.addChart(pres.charts.BAR, [
     { name: "validation", labels: common, values: common.map((m) => +D.val.gray[m].rho.toFixed(3)) },
     { name: "test (patients jamais vus)", labels: common, values: common.map((m) => +D.test[m].rho.toFixed(3)) },
   ], Object.assign({}, chartText, {
-    x: M, y: 1.45, w: 6.6, h: 4.0, barDir: "bar", catAxisLabelPos: "low", barGrouping: "clustered", barGapWidthPct: 50,
-    chartColors: ["9DB7D8", HEX.accent1], showLegend: true, legendPos: "b", showValue: true, dataLabelPosition: "outEnd",
-    dataLabelFormatCode: "0.00", dataLabelColor: HEX.dk1, valAxisMinVal: -0.1, valAxisMaxVal: 0.4, valAxisMajorUnit: 0.1,
-    valAxisLabelFormatCode: "0.0", objectName: "graphique_test",
-    altText: "Corrélation orientée sur la validation et le test pour les quatre VLM évalués sur les deux." }));
-  const mt = D.test["MedGemma 4B"];
-  stat(s, M, 5.6, 2.0, fr(mt.rho), "ρ sur le test", C.accent1);
-  stat(s, M + 2.2, 5.6, 2.0, fr(mt.gen), "ρ générateurs", C.accent1);
-  stat(s, M + 4.4, 5.6, 2.2, fr(mt.auroc), "AUROC", C.accent1);
-  card(s, 7.6, 1.5, 5.13, 3.3, "FBEFE0");
-  badge(s, 7.85, 1.75, 0.62, "warn", C.accent2);
-  text(s, "Limite : test incomplet", { x: 8.65, y: 1.75, w: 3.9, h: 0.62, fontSize: 19, bold: true, color: C.accent2, valign: "middle" });
-  text(s, [
-    { text: "Le benchmark de test a été arrêté après 4 modèles.", options: { breakLine: true } },
-    { text: " ", options: { breakLine: true, fontSize: 8 } },
-    { text: "Qwen3-VL 30B, meilleur juge sur la validation, n'a pas été évalué sur le test", options: { bold: true } },
-    { text: ", ni Qwen3.8 27B, LLaVA 13B, MedGemma 27B et MiniCPM-V 8B.", options: { breakLine: true } },
-    { text: " ", options: { breakLine: true, fontSize: 8 } },
-    { text: "À relancer en priorité : environ 4 h de calcul." },
-  ], { x: 7.85, y: 2.5, w: 4.65, h: 2.2, fontSize: 15, color: C.text2 });
-  card(s, 7.6, 5.05, 5.13, 1.6);
-  badge(s, 7.85, 5.3, 0.5, "check", C.accent3);
-  text(s, "Les 4 modèles évalués sur les deux parties gardent le même ordre : le classement se généralise à de nouveaux patients.",
-    { x: 8.55, y: 5.2, w: 4.0, h: 1.3, fontSize: 14, valign: "middle" });
-  note(s, "Les quatre modèles évalués sur les deux parties gardent le même ordre : le classement se généralise à des patients " +
-    "nouveaux. Mais la première place de Qwen3-VL 30B ne repose que sur la validation, où il a aussi été sélectionné : " +
-    "elle peut être un peu optimiste.");
+    x: M, y: 1.45, w: 7.0, h: 5.3, barDir: "bar", catAxisLabelPos: "low", barGrouping: "clustered", barGapWidthPct: 40,
+    chartColors: ["9DB7D8", HEX.accent1], showLegend: true, legendPos: "b",
+    valAxisMinVal: -0.3, valAxisMaxVal: 0.4, valAxisMajorUnit: 0.1, valAxisLabelFormatCode: "0.0",
+    showValAxisTitle: true, valAxisTitle: "ρ orienté avec la MAE de la coupe (rendu gray)", valAxisTitleFontSize: 11,
+    valAxisTitleColor: HEX.accent6, valAxisTitleFontFace: "+mn-lt", objectName: "graphique_test",
+    altText: "Corrélation orientée sur la validation et sur le test pour les neuf VLM évalués sur les deux." }));
+  const mt = D.test["MedGemma 4B"], bt = D.test[D.best_val];
+  card(s, 8.0, 1.5, 4.73, 3.15, "DCE6F0");
+  text(s, "Égalité sur le test", { x: 8.25, y: 1.65, w: 4.3, h: 0.5, fontSize: 19, bold: true, color: C.text2, valign: "middle" });
+  stat(s, 8.25, 2.1, 2.1, fr(bt.rho), "Qwen3-VL 30B", C.accent1);
+  stat(s, 10.45, 2.1, 2.1, fr(mt.rho), "MedGemma 4B", C.accent3);
+  text(s, "Différence : 0,00 [−0,08 ; 0,08]. Sur la validation, Qwen3-VL 30B menait de 0,09.",
+    { x: 8.25, y: 3.7, w: 4.3, h: 0.85, fontSize: 14 });
+  card(s, 8.0, 4.9, 4.73, 1.75);
+  badge(s, 8.25, 5.15, 0.5, "check", C.accent3);
+  text(s, "Les 9 juges gardent presque le même ordre. L'effet du rendu se reproduit : Qwen3.8 27B et Qwen3-VL 8B atteignent 0,25 et 0,22 en rgb3.",
+    { x: 8.95, y: 5.0, w: 3.6, h: 1.55, fontSize: 14, valign: "middle" });
+  note(s, "Le test a été lancé une seule fois, avec les réglages choisis sur la validation. L'avance de Qwen3-VL 30B sur la " +
+    "validation était en partie un effet du gagnant : il y avait été choisi parmi vingt configurations. À performance égale, " +
+    "MedGemma 4B est huit fois plus léger en mémoire et trois fois plus rapide : c'est lui que nous recommandons.");
 
   // ===== Section 4 : analyse ====================================================================
   pres.addSection({ title: "Analyse" });
@@ -541,7 +534,7 @@ async function main() {
   const concl = [
     ["check", C.accent3, "Ce qui marche", ["Classer des modèles de synthèse (ρ générateurs ≈ 0,85)", "Écarter grossièrement les pires sCT (gain de 0,2 à 0,4)"]],
     ["times", C.accent4, "Ce qui ne marche pas", ["Accepter ou refuser un sCT seul (AUROC 0,6 à 0,7)", "Remplacer une vérification de dose"]],
-    ["bulb", C.accent2, "Recommandation", ["MedGemma 4B en gray pour un tri rapide et léger", "Qwen3-VL 30B si la VRAM le permet ; rendu et consigne réglés sur la validation"]],
+    ["bulb", C.accent2, "Recommandation", ["MedGemma 4B en gray : à égalité avec Qwen3-VL 30B sur le test, huit fois plus léger", "Rendu et consigne réglés sur une validation distincte"]],
   ];
   const keyStats = [["0,85", "ρ générateurs (Qwen3-VL 30B)"], ["0,6–0,7", "AUROC sur une image"], ["0,5 s", "par image avec MedGemma 4B"]];
   concl.forEach(([k, col, h, items], i) => {
@@ -557,14 +550,14 @@ async function main() {
   });
   text(s, "Loin des 0,902 de SegAE, mais sans aucun entraînement : un outil d'aide, pas un dispositif de décision clinique.",
     { x: M, y: 6.35, w: CW, h: 0.5, fontSize: 15, italic: true, color: C.background2 });
-  note(s, "Deux VLM sur dix donnent un signal significatif et stable. Le modèle médical de 4 milliards de paramètres fait " +
-    "au moins aussi bien que tous les généralistes de 7 à 27 milliards, mais il est battu par le plus gros généraliste. " +
+  note(s, "Deux VLM sur dix donnent un signal significatif, confirmé sur le test. Le modèle médical de 4 milliards de paramètres fait " +
+    "au moins aussi bien que tous les généralistes de 7 à 27 milliards, et égale le plus gros généraliste sur le test. " +
     "La version médicale de 27 milliards s'effondre : ni la spécialisation ni la taille ne garantissent un bon juge.");
 
   s = pres.addSlide({ masterName: "CONTENU", sectionTitle: "Conclusion" });
   s.addText("Limites et prochaines étapes", { placeholder: "title" });
   const steps = [
-    ["Compléter le test", "6 modèles manquants, dont Qwen3-VL 30B, chacun dans son meilleur rendu (≈ 4 h)"],
+    ["Adopter MedGemma 4B", "juge par défaut en gray ; Qwen3-VL 30B en second avis si la VRAM le permet"],
     ["Tester d'autres consignes", "barème explicite, recherche de défauts, notation par paires"],
     ["Donner plus de contexte", "plusieurs coupes par sCT, ou l'IRM source à côté du sCT"],
     ["Combiner ou adapter un juge", "moyenne des rangs ; affinage léger de MedGemma 4B, dans l'esprit de SegAE"],
@@ -579,11 +572,11 @@ async function main() {
   card(s, 8.45, 1.5, 4.28, 5.15, "FBEFE0");
   badge(s, 8.7, 1.72, 0.5, "warn", C.accent2);
   text(s, "Limites à garder en tête", { x: 9.35, y: 1.72, w: 3.2, h: 0.5, fontSize: 17, bold: true, color: C.accent2, valign: "middle" });
-  const lim = ["Une seule consigne évaluée", "27 patients par partie : IC de ±0,07 à ±0,09", "Cible de dose synthétique (sphère, 60 Gy)",
+  const lim = ["Une seule consigne évaluée", "108 notes obtenues après un nouvel essai", "27 patients par partie : IC de ±0,07 à ±0,09", "Cible de dose synthétique (sphère, 60 Gy)",
     "Pas de sCT de qualité état de l'art", "20 configurations comparées sans correction", "Volet recalage hors de ce travail"];
   text(s, lim.map((t, j) => ({ text: t, options: { bullet: true, breakLine: j < lim.length - 1 } })),
     { x: 8.7, y: 2.45, w: 3.85, h: 4.0, fontSize: 14, paraSpaceAfter: 8 });
-  note(s, "Compléter le test est la priorité : sans lui, la première place de Qwen3-VL 30B reste à confirmer. " +
+  note(s, "Le test est complet et confirme les deux meilleurs juges. La prochaine priorité est la consigne. " +
     "Le rapport détaille chaque limite et la correspondance avec le vade-mecum, en annexe.");
 
   await pres.writeFile({ fileName: OUT });

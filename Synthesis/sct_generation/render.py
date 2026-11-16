@@ -51,3 +51,24 @@ def render_slice(slice_hu, style):
     array = channels[0] if len(channels) == 1 else np.stack(channels, axis=-1)
     image = Image.fromarray(array)
     return image.resize((style["size"], style["size"]), Image.Resampling.LANCZOS)
+
+
+def render_source(slice_source, scale, size):
+    """Coupe d'IRM (déjà recadrée, carrée) -> image PIL en niveaux de gris de size × size pixels.
+
+    L'IRM n'a pas d'unité absolue : on la divise par `scale` (le 99,5e percentile du volume dans
+    le corps, comme pour l'entraînement du U-Net).
+    """
+    scaled = np.clip(slice_source / scale, 0, 1)
+    image = Image.fromarray(np.round(scaled * 255).astype(np.uint8))
+    return image.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def side_by_side(left, right):
+    """Deux images PIL de même hauteur -> une seule image, côte à côte."""
+    if left.mode != right.mode:
+        left, right = left.convert("RGB"), right.convert("RGB")
+    pair = Image.new(left.mode, (left.width + right.width, max(left.height, right.height)))
+    pair.paste(left, (0, 0))
+    pair.paste(right, (left.width, 0))
+    return pair

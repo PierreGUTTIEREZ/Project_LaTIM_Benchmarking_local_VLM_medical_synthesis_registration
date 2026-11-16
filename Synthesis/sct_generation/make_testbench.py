@@ -186,6 +186,12 @@ def process_patient(patient_id, scts, split, style_name, renders_dir, cache, cac
         print(f"    Attention : pixels non carrés ({spacing_x:.2f} × {spacing_y:.2f} mm), l'image sera déformée.")
 
     slices = choose_slices(mask)
+    source, source_scale = None, None
+    if style.get("with_source"):
+        # IRM d'entrée, sur la grille du CT, sans rien hors du corps (comme le sCT).
+        source = read_on_grid(patient_dir / config.SOURCE_FILE, ct_image)
+        source = np.where(mask, source, 0)
+        source_scale = float(np.percentile(source[mask], 99.5)) or 1.0
     rows = []
     for generator, sct_path in scts:
         sct = read_on_grid(sct_path, ct_image)
@@ -198,7 +204,11 @@ def process_patient(patient_id, scts, split, style_name, renders_dir, cache, cac
             displayed = np.where(mask[z], sct[z], config.CT_MIN_HU) if config.MASK_OUTSIDE_BODY else sct[z]
             box = render.body_box(mask[z], config.CROP_MARGIN)
             cropped = render.crop(displayed, box, fill=config.CT_MIN_HU)
-            render.render_slice(cropped, style).save(image_path)
+            image = render.render_slice(cropped, style)
+            if source is not None:
+                mri = render.render_source(render.crop(source[z], box, fill=0), source_scale, style["size"])
+                image = render.side_by_side(mri, image)
+            image.save(image_path)
 
             rows.append({
                 "item_id": item_id,

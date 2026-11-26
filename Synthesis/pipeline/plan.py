@@ -28,16 +28,18 @@ _spec.loader.exec_module(sct)
 # rien jugé en campagne 2. Estimées d'après la campagne 1 : nombre de tokens générés (réflexion
 # comprise) et vitesse de chaque modèle sur la RTX 5090. Les modèles MoE (environ 3 milliards de
 # paramètres actifs) sont bien plus rapides que les modèles denses.
+# Mesuré à l'essai du 26/11 : qwen3.6:35b-a3b environ 10 s, qwen3-vl:30b environ 7 s ; les
+# autres en sont déduits (modèles denses environ 2 fois plus lents que les MoE à 3 milliards actifs).
 PRIOR_S = {
-    "qwen3.8:27b": 9,
-    "qwen3-vl:32b": 15,
-    "qwen3-vl:30b": 4,
-    "qwen3.6:35b-a3b": 6,
-    "gemma4:31b": 15,
-    "medgemma:27b": 5,
-    "openbmb/minicpm-v4.7:35b-a3b-q4_K_M": 5,
-    "nemotron3:33b": 6,
-    "hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M": 14,
+    "qwen3.8:27b": 14,
+    "qwen3-vl:32b": 20,
+    "qwen3-vl:30b": 7,
+    "qwen3.6:35b-a3b": 10,
+    "gemma4:31b": 20,
+    "medgemma:27b": 7,
+    "openbmb/minicpm-v4.7:35b-a3b-q4_K_M": 9,
+    "nemotron3:33b": 10,
+    "hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M": 16,
 }
 UNKNOWN_MODEL_S = 12
 EXTRA_IMAGES_FACTOR = 0.07   # +7 % par image au-delà de 6 (cerveau_os : 9 images, +21 %)

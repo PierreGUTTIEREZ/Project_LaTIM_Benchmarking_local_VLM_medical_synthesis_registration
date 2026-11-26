@@ -403,7 +403,7 @@ bash run_all.sh plan                                <span class="c"># ce qui va 
 bash run_all.sh essai 2&gt;&amp;1 | tee essai.log          <span class="c"># essai rapide de toute la chaîne, rangé à part (~40 min)</span>
 
 tmux new -s campagne2
-bash run_all.sh 2&gt;&amp;1 | tee -a campagne2.log        <span class="c"># toute la campagne (~3 jours)</span></code></pre>
+bash run_all.sh 2&gt;&amp;1 | tee -a campagne2.log        <span class="c"># toute la campagne (~4 jours)</span></code></pre>
         </div>
         <div class="table-wrap">
           <table>
@@ -411,9 +411,9 @@ bash run_all.sh 2&gt;&amp;1 | tee -a campagne2.log        <span class="c"># tout
             <tbody>
               <tr><td><code>sct</code></td><td>découpage, pré-traitement, 5 U-Net, sCT, banc d'essai val et test</td><td class="num">~8 h</td></tr>
               <tr><td><code>dose</code></td><td>gamma et DVH, en arrière-plan sur le processeur pendant les VLM</td><td class="num">~9 h, en parallèle</td></tr>
-              <tr><td><code>phase1</code></td><td>4 affichages × 9 VLM ; choisit l'affichage</td><td class="num">~18 h</td></tr>
-              <tr><td><code>phase2</code></td><td>3 consignes × 9 VLM ; choisit le modèle et la consigne</td><td class="num">~35 h</td></tr>
-              <tr><td><code>test</code></td><td>la configuration choisie, 60 patients de test</td><td class="num">~6 h 30</td></tr>
+              <tr><td><code>phase1</code></td><td>4 affichages × 9 VLM ; choisit l'affichage</td><td class="num">~26 h</td></tr>
+              <tr><td><code>phase2</code></td><td>3 consignes × 9 VLM ; choisit le modèle et la consigne</td><td class="num">~50 h</td></tr>
+              <tr><td><code>test</code></td><td>la configuration choisie, 60 patients de test</td><td class="num">~9 h 30</td></tr>
             </tbody>
           </table>
         </div>

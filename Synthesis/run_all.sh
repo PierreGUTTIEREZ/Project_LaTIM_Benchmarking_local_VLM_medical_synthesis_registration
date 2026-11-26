@@ -4,7 +4,7 @@
 #   bash run_all.sh plan      ce qui va tourner, ce qui est déjà fait, durée estimée (ne lance rien)
 #   bash run_all.sh essai     essai rapide de toute la chaîne (2 époques, 2 patients par partie, 1 VLM),
 #                             rangé à part : à faire avant le vrai lancement (environ 40 min)
-#   bash run_all.sh           toute la campagne (environ 3 jours) ; relancer la même commande reprend
+#   bash run_all.sh           toute la campagne (environ 4 jours) ; relancer la même commande reprend
 #                             là où on s'était arrêté, rien n'est refait
 #
 # Une seule étape (celles d'avant doivent être faites) :

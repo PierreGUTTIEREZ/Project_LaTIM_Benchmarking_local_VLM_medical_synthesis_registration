@@ -51,10 +51,12 @@ MODELS = [
 TEMPERATURE = 0
 SEED = 42
 
-# Fenêtre de contexte demandée à Ollama, en tokens : les images (environ 250 à 300 tokens
-# chacune, jusqu'à 9 images), la consigne, la réflexion éventuelle et la réponse doivent y
-# tenir. Sans réglage, Ollama peut prendre une fenêtre plus petite et couper le début du message.
-NUM_CTX = 16384
+# Fenêtre de contexte demandée à Ollama, en tokens : les images, la consigne, la réflexion
+# éventuelle et la réponse doivent y tenir. Sans réglage, Ollama peut prendre une fenêtre plus
+# petite et couper le début du message. Mesuré à l'essai du 26/11 : une image de 512 px coûte
+# environ 300 tokens à Qwen 3.6, mais environ 1 050 à Qwen3-VL (9 650 tokens lus pour les
+# 9 images de cerveau_os), à quoi s'ajoutent jusqu'à 8 192 tokens de réflexion et de réponse.
+NUM_CTX = 20480
 NUM_CTX_BY_MODEL = {}
 
 # Nombre maximal de tokens générés par réponse (explication + note : quelques centaines).

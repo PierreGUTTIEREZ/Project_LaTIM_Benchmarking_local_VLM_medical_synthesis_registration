@@ -122,7 +122,7 @@ et à mesure ; relancer la même commande saute ce qui est déjà jugé et reten
 Une réponse en échec (coupée au plafond de tokens, « token repeat limit » d'Ollama, explication vide)
 est retentée jusqu'à 3 fois : protocole de base (température 0, graine 42), puis avec un rappel du
 format JSON, puis avec un peu d'aléa et sans réflexion. Les modèles qui réfléchissent avant de
-répondre ont un plafond de 8 192 tokens, les autres 2 048 ; le contexte est de 16 384 tokens.
+répondre ont un plafond de 8 192 tokens, les autres 2 048 ; le contexte est de 20 480 tokens (Qwen3-VL lit environ 1 050 tokens par image).
 
 ## Analyser
 

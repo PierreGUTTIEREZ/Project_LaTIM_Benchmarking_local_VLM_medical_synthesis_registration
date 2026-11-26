@@ -70,7 +70,7 @@ cd Synthesis
 bash run_all.sh plan      # ce qui va tourner, ce qui est déjà fait, durée estimée (ne lance rien)
 bash run_all.sh essai     # essai rapide de toute la chaîne, rangé à part (environ 40 min)
 
-tmux new -s campagne2     # le vrai lancement, dans tmux (environ 3 jours)
+tmux new -s campagne2     # le vrai lancement, dans tmux (environ 4 jours)
 bash run_all.sh 2>&1 | tee -a campagne2.log
 ```
 
@@ -80,9 +80,9 @@ bash run_all.sh 2>&1 | tee -a campagne2.log
 |---|---|---|
 | `sct` | découpage, pré-traitement, 5 U-Net de 100 époques, sCT du U-Net et de Li, Fu, Spadea, banc d'essai val et test | environ 8 h |
 | `dose` | gamma et DVH en photons et protons ; avec `bash run_all.sh`, tourne en arrière-plan sur le processeur | environ 9 h, en parallèle |
-| `phase1` | 4 affichages × `quality_v1` × 9 VLM, patients de la phase 1 ; choisit l'affichage | environ 18 h |
-| `phase2` | 3 consignes × 9 VLM sur l'affichage choisi, 120 patients ; choisit le modèle et la consigne | environ 35 h |
-| `test` | la consigne et l'affichage choisis, les 9 VLM, 60 patients de test, une seule fois | environ 6 h 30 |
+| `phase1` | 4 affichages × `quality_v1` × 9 VLM, patients de la phase 1 ; choisit l'affichage | environ 26 h |
+| `phase2` | 3 consignes × 9 VLM sur l'affichage choisi, 120 patients ; choisit le modèle et la consigne | environ 50 h |
+| `test` | la consigne et l'affichage choisis, les 9 VLM, 60 patients de test, une seule fois | environ 9 h 30 |
 | `analyse` | refait toutes les analyses (avec les doses) | quelques minutes |
 
 Réglages à écrire devant la commande : `MODELS="..."` (limiter les VLM), `AFFICHAGE=cerveau`,

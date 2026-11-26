@@ -1,16 +1,15 @@
-"""Génère les sCT des trois modèles pré-entraînés FedSynthCT-Brain : Li, Fu et Spadea.
+"""Génère les sCT des trois modèles pré-entraînés FedSynthCT-Brain : Li, Fu et Spadea, pour tous les patients.
 
 Ces modèles viennent de SlicerModalityConverter (Raggio et al., 2025). Vincent les a installés
 sur la station, avec un script qui les lance sur les données SynthRAD (guide :
 /home/student/SYNTHETIC_CT/GUIDE.md). Ils tournent dans son environnement Python à lui :
-ce script ne fait qu'appeler le sien, patient par patient, pour une partie du split.
+ce script ne fait qu'appeler le sien, patient par patient.
 
-    uv run python pretrained.py                              # patients de test
-    uv run python pretrained.py --split val                  # patients de val
-    uv run python pretrained.py --patients 1BA001 1BA005     # quelques patients de test
-    uv run python pretrained.py --split val --max-patients 2 # les 2 premiers patients de val (essai)
+    uv run python pretrained.py                              # tous les patients du découpage
+    uv run python pretrained.py --patients 1BA001 1BA005     # quelques patients
+    uv run python pretrained.py --max-patients 2             # les 2 premiers patients (essai)
 
-Pour chaque patient, le script de Vincent écrit dans work/pretrained/<split>/<patient>/ :
+Pour chaque patient, le script de Vincent écrit dans work/pretrained/all/<patient>/ :
 
     <patient>_li.synct.nii.gz        les trois sCT, en HU, sur la même grille que l'IRM
     <patient>_fu.synct.nii.gz
@@ -19,22 +18,19 @@ Pour chaque patient, le script de Vincent écrit dans work/pretrained/<split>/<p
                                      les métriques de son côté, pareil pour tous les sCT)
     figures/<patient>_montage.png    IRM / Li / Fu / Spadea / CT côte à côte, pour vérifier à l'œil
 
-Les patients déjà faits (les trois sCT présents) sont sautés : on peut relancer sans risque.
+Les patients déjà faits (les trois sCT présents, ici ou dans un dossier de la campagne 1) sont
+sautés : on peut relancer sans risque.
 
-Attention : ces modèles ont été entraînés en partie sur le centre C de SynthRAD2023
-(voir PRETRAINED_SEEN_CENTERS dans config.py).
+Ces modèles ont été entraînés en partie sur le centre C de SynthRAD2023 (voir
+PRETRAINED_SEEN_CENTERS dans config.py) : l'analyse donne les résultats avec et sans ce centre.
 """
 
 import argparse
 import subprocess
 
 import config
-from data import read_split
-
-
-def expected_outputs(patient_id, output_dir):
-    """Chemins des trois sCT que le script de Vincent doit produire pour ce patient."""
-    return [output_dir / f"{patient_id}_{model}.synct.nii.gz" for model in config.PRETRAINED_MODELS]
+from data import read_split, trial_patients
+from sct_paths import pretrained_dir, pretrained_file
 
 
 def run_patient(patient_id, output_dir, device):
@@ -52,9 +48,9 @@ def run_patient(patient_id, output_dir, device):
 
 def main():
     parser = argparse.ArgumentParser(description="sCT des modèles pré-entraînés Li, Fu et Spadea.")
-    parser.add_argument("--split", default="test", choices=["train", "val", "test"])
-    parser.add_argument("--patients", nargs="+", help="par défaut : tous les patients de la partie")
-    parser.add_argument("--max-patients", type=int, help="limiter le nombre de patients (pour un essai)")
+    parser.add_argument("--patients", nargs="+", help="par défaut : tous les patients du découpage")
+    parser.add_argument("--max-patients", type=int,
+                        help="essai : seulement les N premiers patients de val et de test (voir data.trial_patients)")
     parser.add_argument("--device", default=config.PRETRAINED_DEVICE, help="ex. cuda:0 ou cpu")
     args = parser.parse_args()
 
@@ -65,19 +61,19 @@ def main():
                 "Ce script doit être lancé sur la station, où Vincent a installé les modèles."
             )
 
-    split_patients = read_split(args.split)
-    patients = args.patients or split_patients
-    outside = [p for p in patients if p not in split_patients]
+    all_patients = read_split("all")
+    patients = args.patients or all_patients
+    outside = [p for p in patients if p not in all_patients]
     if outside:
-        raise SystemExit(f"Pas dans la partie '{args.split}' : {', '.join(outside)} (voir --split).")
+        raise SystemExit(f"Pas dans le découpage : {', '.join(outside)}.")
     if args.max_patients:
-        # Les mêmes premiers patients que make_testbench.py --max-patients.
-        patients = patients[:args.max_patients]
+        patients = [p for p in trial_patients("all", args.max_patients) if p in patients]
 
     failures = []
     for i, patient_id in enumerate(patients, start=1):
-        output_dir = config.PRETRAINED_DIR / args.split / patient_id
-        if all(path.exists() for path in expected_outputs(patient_id, output_dir)):
+        output_dir = pretrained_dir(patient_id)
+        expected = [pretrained_file(output_dir, patient_id, model) for model in config.PRETRAINED_MODELS]
+        if all(path.exists() for path in expected):
             print(f"[{i}/{len(patients)}] {patient_id} : déjà fait")
             continue
 
@@ -90,12 +86,12 @@ def main():
             failures.append(patient_id)
             continue
 
-        missing = [path.name for path in expected_outputs(patient_id, output_dir) if not path.exists()]
+        missing = [path.name for path in expected if not path.exists()]
         if missing:
             print(f"  ERREUR : fichiers attendus absents : {', '.join(missing)}")
             failures.append(patient_id)
 
-    print(f"sCT des modèles pré-entraînés dans {config.PRETRAINED_DIR / args.split}")
+    print(f"sCT des modèles pré-entraînés dans {config.PRETRAINED_DIR}")
     if failures:
         raise SystemExit(f"{len(failures)} patient(s) en échec : {' '.join(failures)} (relancer pour réessayer).")
 

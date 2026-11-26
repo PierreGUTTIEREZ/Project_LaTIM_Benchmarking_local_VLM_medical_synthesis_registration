@@ -1,13 +1,12 @@
-"""Génère les sCT d'une partie du split avec chaque checkpoint d'un run.
+"""Génère les sCT du U-Net : chaque patient est prédit par le U-Net de son groupe, qui ne l'a jamais vu.
 
-    python predict.py --run unet_baseline                  # tous les checkpoints, patients de test
-    python predict.py --run unet_baseline --split val      # patients de val (mise au point du juge)
-    python predict.py --run unet_baseline --epochs 5 100   # seulement certains checkpoints
+    uv run python predict.py                       # tous les patients, époques de CHECKPOINT_EPOCHS
+    uv run python predict.py --max-patients 2      # essai rapide
 
 Les sCT sont écrits en HU, au format NIfTI, avec la même géométrie (origine, espacement,
 orientation) que l'IRM d'origine :
 
-    work/runs/unet_baseline/predictions/test/epoch_005/1BA001/sct.nii.gz
+    work/runs/unet_cv/predictions/epoch_050/1BA001/sct.nii.gz
 
 Les sCT déjà générés sont sautés : on peut relancer le script sans risque.
 """
@@ -19,8 +18,10 @@ import SimpleITK as sitk
 import torch
 
 import config
-from data import load_patient, read_split, to_hu
+from data import load_patient, read_folds, to_hu, trial_patients
 from model import load_checkpoint, predict_volume
+from sct_paths import unet_prediction_path
+from train import checkpoint_path
 
 
 def save_sct(sct_hu, patient_id, output_path):
@@ -29,41 +30,46 @@ def save_sct(sct_hu, patient_id, output_path):
     image = sitk.GetImageFromArray(np.round(sct_hu).astype(np.int16))
     image.CopyInformation(reference)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    sitk.WriteImage(image, str(output_path))
+    temporary = output_path.with_name("sct.tmp.nii.gz")
+    sitk.WriteImage(image, str(temporary))
+    temporary.replace(output_path)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Générer des sCT avec les checkpoints d'un run.")
-    parser.add_argument("--run", required=True)
-    parser.add_argument("--split", default="test", choices=["train", "val", "test"])
-    parser.add_argument("--epochs", nargs="+", type=int, help="par défaut : tous les checkpoints")
+    parser = argparse.ArgumentParser(description="Générer les sCT du U-Net (validation croisée).")
+    parser.add_argument("--max-patients", type=int,
+                        help="essai : seulement les N premiers patients de val et de test (voir data.trial_patients)")
     args = parser.parse_args()
 
     if not config.SYNTHRAD_DIR.is_dir():
         raise SystemExit(f"Dossier introuvable : {config.SYNTHRAD_DIR} (voir SYNTHRAD_DIR dans config.py)")
 
-    run_dir = config.RUNS_DIR / args.run
-    checkpoints = sorted((run_dir / "checkpoints").glob("epoch_*.pt"))
-    if args.epochs:
-        checkpoints = [c for c in checkpoints if int(c.stem.split("_")[1]) in args.epochs]
-    if not checkpoints:
-        raise SystemExit(f"Aucun checkpoint trouvé dans {run_dir / 'checkpoints'}.")
-
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    patient_ids = read_split(args.split)
-
-    for checkpoint in checkpoints:
-        model = load_checkpoint(checkpoint, device)
-        print(f"{checkpoint.stem} : {len(patient_ids)} patients ({args.split})")
-
-        for patient_id in patient_ids:
-            output_path = run_dir / "predictions" / args.split / checkpoint.stem / patient_id / "sct.nii.gz"
-            if output_path.exists():
+    folds = read_folds()
+    if args.max_patients:
+        keep = set(trial_patients("all", args.max_patients))
+        folds = {p: k for p, k in folds.items() if p in keep}
+    missing = []
+    for fold in sorted(set(folds.values())):
+        patients = sorted(p for p, k in folds.items() if k == fold)
+        for epoch in config.CHECKPOINT_EPOCHS:
+            todo = [p for p in patients if not unet_prediction_path(epoch, p).exists()]
+            if not todo:
+                print(f"Groupe {fold}, époque {epoch} : déjà fait ({len(patients)} patients).")
                 continue
-            sct = predict_volume(model, load_patient(patient_id)["source"], device)
-            save_sct(to_hu(sct), patient_id, output_path)
+            checkpoint = checkpoint_path(fold, epoch)
+            if not checkpoint.exists():
+                missing.append(checkpoint)
+                continue
+            model = load_checkpoint(checkpoint, device)
+            print(f"Groupe {fold}, époque {epoch} : {len(todo)} patients", flush=True)
+            for patient_id in todo:
+                sct = predict_volume(model, load_patient(patient_id)["source"], device)
+                save_sct(to_hu(sct), patient_id, unet_prediction_path(epoch, patient_id))
 
-    print(f"sCT enregistrés dans {run_dir / 'predictions' / args.split}")
+    if missing:
+        raise SystemExit("Checkpoints absents (lancer d'abord train.py --all) :\n  " + "\n  ".join(map(str, missing)))
+    print(f"sCT du U-Net dans {config.RUNS_DIR / config.UNET_RUN / 'predictions'}")
 
 
 if __name__ == "__main__":

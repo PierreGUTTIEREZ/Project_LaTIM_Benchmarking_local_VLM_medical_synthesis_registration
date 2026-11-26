@@ -15,7 +15,7 @@ ou en ligne de commande :
     python vlm_manager.py pull medgemma:4b      # télécharger un modèle
     python vlm_manager.py load medgemma:4b      # charger en VRAM
     python vlm_manager.py unload medgemma:4b    # décharger
-    python vlm_manager.py info                  # version exacte de chaque modèle, dans results/ollama_models.csv
+    python vlm_manager.py info                  # version exacte de chaque modèle, dans results/v2/ollama_models.csv
 
 La station et son GPU sont partagés : on ne décharge que les modèles qu'on a soi-même
 chargés, jamais celui de quelqu'un d'autre (vérifier avec `ps`).
@@ -126,16 +126,19 @@ def pull_model(client, model):
     print(f"\n{model} est installé.")
 
 
-def load_model(client, model):
+def load_model(client, model, num_ctx=None):
     """Charge un modèle en VRAM et renvoie (temps de chargement en s, VRAM occupée en Go).
 
     Envoyer un prompt vide suffit : Ollama charge le modèle sans rien générer.
     keep_alive=-1 le garde en mémoire jusqu'à ce qu'on le décharge nous-mêmes
     (sinon Ollama le décharge de lui-même après 5 minutes d'inactivité).
+    `num_ctx` : la fenêtre de contexte qui servira ensuite ; la donner dès le chargement évite
+    qu'Ollama recharge le modèle à la première vraie requête.
     """
     model = full_name(model)
     start = time.perf_counter()
-    client.generate(model=model, prompt="", keep_alive=-1)
+    options = {"num_ctx": num_ctx} if num_ctx else None
+    client.generate(model=model, prompt="", keep_alive=-1, options=options)
     load_time = time.perf_counter() - start
 
     for running in client.ps().models:

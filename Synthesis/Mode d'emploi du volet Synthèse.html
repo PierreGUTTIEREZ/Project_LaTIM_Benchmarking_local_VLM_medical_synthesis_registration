@@ -328,13 +328,13 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--rule);
         </div>
       </div>
       <div class="status-group">
-        <span class="eyebrow">Nouveau · testé sur données factices, à valider sur la station</span>
+        <span class="eyebrow">Campagne 2 · testé sur données factices, à valider sur la station</span>
         <div class="chips">
-          <span class="chip new">modèles pré-entraînés Li, Fu, Spadea</span>
-          <span class="chip new">métriques + rendu PNG</span>
-          <span class="chip new">analyse des corrélations</span>
+          <span class="chip new">U-Net en validation croisée</span>
+          <span class="chip new">plusieurs images par message</span>
+          <span class="chip new">4 affichages, 3 consignes</span>
+          <span class="chip new">VLM de 27 à 36 milliards</span>
           <span class="chip new">tout lancer (run_all.sh)</span>
-          <span class="chip new">métriques de dose (gamma, DVH)</span>
         </div>
       </div>
     </div>
@@ -344,6 +344,7 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--rule);
     <nav class="toc" aria-label="Sommaire">
       <span class="eyebrow">Sommaire</span>
       <ol>
+        <li><a href="#campagne2">Campagne 2 : ce qui change</a></li>
         <li><a href="#idee">L'idée en une minute</a></li>
         <li><a href="#chaine">La chaîne complète</a></li>
         <li><a href="#machines">Où tourne quoi</a></li>
@@ -370,6 +371,58 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--rule);
     </nav>
 
     <main>
+      <!-- ============================================================ -->
+      <section id="campagne2">
+        <div class="section-head">
+          <span class="eyebrow">Novembre 2026 · à lire d'abord</span>
+          <h2>Campagne 2 : ce qui change</h2>
+        </div>
+        <div class="prose">
+          <p>La campagne 1 comparait des sCT bons et ratés : reconnaître un sCT franchement flou est facile. La campagne 2 pose la question du client : <b>parmi plusieurs sCT corrects d'un même patient, le VLM sait-il dire lequel est le meilleur ?</b> Les sections suivantes décrivent la campagne 1 ; pour la campagne 2, les <code>README.md</code> de chaque dossier sont à jour.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Quoi</th><th>Campagne 2</th></tr></thead>
+            <tbody>
+              <tr><td>sCT</td><td>5 par patient, tous corrects : notre U-Net à 50 et 100 époques, entraîné en <b>validation croisée à 5 groupes</b> (chaque patient est prédit par un U-Net qui ne l'a jamais vu), et Li, Fu, Spadea. Les 180 patients du cerveau, centre C compris.</td></tr>
+              <tr><td>VLM</td><td>6 modèles locaux de 27 à 36 milliards de paramètres, tels quels : <code>qwen3.8:27b</code>, <code>qwen3-vl:32b</code>, <code>qwen3-vl:30b</code>, <code>qwen3.6:35b-a3b</code>, <code>gemma4:31b</code>, <code>medgemma:27b</code>.</td></tr>
+              <tr><td>Ce que voit le VLM</td><td>Un seul message, des images séparées et décrites une à une : les 3 coupes de l'IRM, puis les 3 mêmes coupes du sCT. Jamais le vrai CT.</td></tr>
+              <tr><td>Affichages</td><td><code>large</code> (−1000 à +1000 HU), <code>cerveau</code> (0 à 80 HU), <code>3canaux</code> (3 fenêtres dans les 3 canaux), <code>cerveau_os</code> (fenêtre cerveau puis fenêtre os : 9 images).</td></tr>
+              <tr><td>Réponse</td><td>Une explication courte (ce qui est correct, chaque défaut avec l'image et la région), puis une note sur 100 avec des repères. 3 consignes : <code>quality_v1</code>, <code>mri_consistency_v1</code>, <code>checklist_v1</code>.</td></tr>
+              <tr><td>Plan</td><td>Phase 1 : les 4 affichages, une consigne, 39 patients de val. Phase 2 : les 3 consignes sur l'affichage choisi, 120 patients de val. Test : une seule fois, 60 patients.</td></tr>
+              <tr><td>Mesure principale</td><td><code>spearman_intra</code> : pour chaque patient, le classement de ses 5 sCT par le VLM suit-il celui de leur MAE ? Plus : paires d'écart ≥ 10 HU, juge de référence sans image, dose, résultats par hôpital et sans le centre C, intervalles de confiance par bootstrap.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="prose">
+          <p>Tout se lance avec <b>une seule commande</b>, sur la station, dans <code>tmux</code>. Chaque étape saute ce qui est déjà fait : après une coupure, on relance la même commande.</p>
+        </div>
+        <div class="code nolabel">
+<pre><code>cd /home/student/projets/groupe32/dev/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/Synthesis
+bash run_all.sh plan                                <span class="c"># ce qui va tourner et combien de temps (ne lance rien)</span>
+bash run_all.sh essai 2&gt;&amp;1 | tee essai.log          <span class="c"># essai rapide de toute la chaîne, rangé à part (~40 min)</span>
+
+tmux new -s campagne2
+bash run_all.sh 2&gt;&amp;1 | tee -a campagne2.log        <span class="c"># toute la campagne (~2 jours)</span></code></pre>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Étape</th><th>Ce qu'elle fait</th><th>Durée estimée</th></tr></thead>
+            <tbody>
+              <tr><td><code>sct</code></td><td>découpage, pré-traitement, 5 U-Net, sCT, banc d'essai val et test</td><td class="num">~8 h</td></tr>
+              <tr><td><code>dose</code></td><td>gamma et DVH, en arrière-plan sur le processeur pendant les VLM</td><td class="num">~9 h, en parallèle</td></tr>
+              <tr><td><code>phase1</code></td><td>4 affichages × 6 VLM ; choisit l'affichage</td><td class="num">~13 h</td></tr>
+              <tr><td><code>phase2</code></td><td>3 consignes × 6 VLM ; choisit le modèle et la consigne</td><td class="num">~24 h</td></tr>
+              <tr><td><code>test</code></td><td>la configuration choisie, 60 patients de test</td><td class="num">~4 h 30</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout warn">
+          <span class="label">Une seule fois</span>
+          <p>Le test ne sert qu'une fois, avec la configuration choisie sur val (<code>results/v2/analysis/phase2/selection.json</code>). Choisir après coup la meilleure ligne du test fausserait le résultat : c'est la ligne <code>selected_on_val = 1</code> de <code>results/v2/analysis/test/leaderboard.csv</code> qui compte.</p>
+        </div>
+      </section>
+
       <!-- ============================================================ -->
       <section id="idee">
         <div class="section-head">

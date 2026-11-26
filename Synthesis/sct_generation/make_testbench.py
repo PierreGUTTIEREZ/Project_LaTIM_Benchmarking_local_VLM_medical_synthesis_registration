@@ -1,42 +1,39 @@
-"""Construit le banc d'essai : métriques de chaque sCT contre le vrai CT, et coupes rendues en PNG.
+"""Construit le banc d'essai de la campagne 2 : métriques de chaque sCT et images envoyées aux VLM.
 
-    uv run python make_testbench.py                     # patients de test, rendu « gray »
-    uv run python make_testbench.py --split val         # patients de val (mise au point du juge)
-    uv run python make_testbench.py --style rgb3        # autre style de rendu (voir config.py)
-    uv run python make_testbench.py --max-patients 2    # essai rapide sur deux patients
+    uv run python make_testbench.py --split val                      # les 4 affichages, patients de val
+    uv run python make_testbench.py --split test --display cerveau   # un seul affichage
+    uv run python make_testbench.py --split val --max-patients 2     # essai rapide
 
-Le script rassemble tous les sCT déjà produits pour les patients de la partie demandée :
+S'il est déjà à jour (mêmes patients, mêmes sCT, aucun sCT plus récent que les testbench.csv),
+rien n'est refait ; --force le reconstruit quand même (les images déjà faites sont gardées).
 
-  - ceux du U-Net, pour chaque run et chaque checkpoint (predict.py) ;
-  - ceux des modèles pré-entraînés Li, Fu et Spadea (pretrained.py).
+Une ligne par sCT (et non plus par coupe). Pour chaque patient, le script prend les mêmes
+coupes axiales (SLICE_POSITIONS) dans l'IRM et dans ses 5 sCT (GENERATORS), les recadre sur le
+corps et les enregistre en PNG séparés, sans aucun texte :
 
-Pour chaque patient, il prend les mêmes coupes axiales (SLICE_POSITIONS) dans tous les sCT,
-les recadre sur le corps et les enregistre en PNG, sans aucun texte. Il écrit dans
-work/testbench/<split>/<style>/ :
+    work/testbench_v2/renders/<patient>/mri_z075.png                        IRM
+    work/testbench_v2/renders/<patient>/unet_cv-epoch_100__cerveau_z075.png  sCT, une vue
 
-    renders/<item_id>.png   les coupes
-    testbench.csv           une ligne par PNG
+Pour chaque affichage (DISPLAYS dans config.py), il écrit work/testbench_v2/<split>/<affichage>/testbench.csv :
 
-Avec les rendus sct3 et mri3_*, chaque PNG montre les 3 coupes d'un même sCT (une note par sCT),
-côte à côte, avec l'IRM au-dessus pour mri3_* ; slice_index vaut alors « 52+75+98 » et les
-métriques « _slice » sont la moyenne des 3 coupes.
-
-Colonnes de testbench.csv :
-
-    item_id, image_path           les deux seules colonnes que lit benchmark.py
-    split, patient_id, center     d'où vient la coupe
-    generator                     le modèle qui a produit le sCT : unet_baseline/epoch_005, fedsynth/li...
-    slice_index, slice_position   la coupe axiale (indice dans le volume, position relative)
-    render_style                  le style de rendu
-    mae_hu, psnr_db, ssim         métriques sur le volume entier
+    item_id                 identifiant du sCT dans cet affichage
+    image_paths             les images envoyées au VLM, dans l'ordre, séparées par « | »
+                            (d'abord les 3 IRM, puis les 3 coupes du sCT pour chaque vue)
+    image_labels            la description de chaque image, dans le même ordre, donnée au VLM
+    split, phase1           partie (val ou test) et appartenance au sous-ensemble de la phase 1
+    patient_id, center, fold
+    generator               unet_cv/epoch_050, unet_cv/epoch_100, fedsynth/li, fedsynth/fu, fedsynth/spadea
+    display                 l'affichage
+    slice_indices           les coupes montrées (indices dans le volume, « 52+75+98 »)
+    mae_hu, psnr_db, ssim   métriques sur le volume entier
     mae_hu_slice, psnr_db_slice, ssim_slice
-                                  métriques sur la coupe rendue seule : c'est ce que le VLM voit
-    maybe_seen_in_training        1 si le générateur a peut-être été entraîné sur ce patient
+                            moyenne des métriques des coupes montrées : ce que le VLM voit
+    maybe_seen_in_training  1 si le générateur a peut-être été entraîné sur ce patient
 
 Les métriques du volume entier (le calcul le plus long, surtout la SSIM 3D) sont gardées dans
-work/testbench/<split>/volume_metrics.csv : changer de style de rendu ne les recalcule pas.
+work/testbench_v2/volume_metrics.csv, et celles de la campagne 1 sont réutilisées.
 
-Le VLM ne verra que les PNG. Les métriques restent dans le CSV et ne servent qu'à l'analyse.
+Le VLM ne verra que les PNG et leur description. Les métriques ne servent qu'à l'analyse.
 """
 
 import argparse
@@ -49,41 +46,16 @@ import SimpleITK as sitk
 import config
 import metrics
 import render
-from data import read_split
-
-PRETRAINED_PREFIX = "fedsynth"
+from data import read_assignments, trial_patients
+from sct_paths import find_scts
 
 VOLUME_COLUMNS = ["patient_id", "generator", "sct_mtime", "mae_hu", "psnr_db", "ssim"]
 TESTBENCH_COLUMNS = [
-    "item_id", "image_path", "split", "patient_id", "center", "generator",
-    "slice_index", "slice_position", "render_style",
+    "item_id", "image_paths", "image_labels", "split", "phase1", "patient_id", "center", "fold",
+    "generator", "display", "slice_indices",
     "mae_hu", "psnr_db", "ssim", "mae_hu_slice", "psnr_db_slice", "ssim_slice",
     "maybe_seen_in_training",
 ]
-
-
-# --- Trouver les sCT ------------------------------------------------------------
-
-def find_scts(split, patient_ids):
-    """Renvoie {patient_id: [(generator, chemin du sCT), ...]} pour tous les sCT disponibles."""
-    found = {patient_id: [] for patient_id in patient_ids}
-
-    # U-Net : work/runs/<run>/predictions/<split>/epoch_XXX/<patient>/sct.nii.gz
-    for run_dir in sorted(config.RUNS_DIR.glob("*")):
-        for epoch_dir in sorted((run_dir / "predictions" / split).glob("epoch_*")):
-            for patient_id in patient_ids:
-                path = epoch_dir / patient_id / "sct.nii.gz"
-                if path.exists():
-                    found[patient_id].append((f"{run_dir.name}/{epoch_dir.name}", path))
-
-    # Modèles pré-entraînés : work/pretrained/<split>/<patient>/<patient>_<modèle>.synct.nii.gz
-    for patient_id in patient_ids:
-        for model in config.PRETRAINED_MODELS:
-            path = config.PRETRAINED_DIR / split / patient_id / f"{patient_id}_{model}.synct.nii.gz"
-            if path.exists():
-                found[patient_id].append((f"{PRETRAINED_PREFIX}/{model}", path))
-
-    return found
 
 
 def center_of(patient_id):
@@ -91,12 +63,11 @@ def center_of(patient_id):
     return patient_id[2] if len(patient_id) > 2 else "?"
 
 
-def maybe_seen(generator, patient_id, split):
+def maybe_seen(generator, patient_id):
     """1 si le générateur a peut-être vu ce patient pendant son entraînement."""
-    if generator.startswith(PRETRAINED_PREFIX + "/"):
+    if generator.startswith("fedsynth/"):
         return int(center_of(patient_id) in config.PRETRAINED_SEEN_CENTERS)
-    # Le U-Net n'est entraîné que sur la partie train.
-    return int(split == "train")
+    return 0  # U-Net : validation croisée, le patient n'était jamais dans son entraînement
 
 
 # --- Lire les volumes -------------------------------------------------------------
@@ -120,7 +91,7 @@ def same_grid(image, reference):
 
 
 def read_on_grid(path, reference):
-    """Lit un sCT et renvoie son tableau (z, y, x) en HU, sur la grille du vrai CT.
+    """Lit un volume et renvoie son tableau (z, y, x) sur la grille du vrai CT.
 
     Normalement tous les sCT sont déjà sur cette grille (celle de l'IRM, qui est aussi celle
     du CT dans SynthRAD). Sinon, on rééchantillonne plutôt que de comparer des voxels qui ne
@@ -135,7 +106,7 @@ def read_on_grid(path, reference):
 
 
 def choose_slices(mask):
-    """Indices des coupes axiales à rendre, d'après SLICE_POSITIONS et l'étendue du corps."""
+    """Indices des coupes axiales à montrer, d'après SLICE_POSITIONS et l'étendue du corps."""
     body_slices = np.flatnonzero(mask.any(axis=(1, 2)))
     if body_slices.size == 0:
         return []
@@ -146,16 +117,21 @@ def choose_slices(mask):
 # --- Cache des métriques du volume entier -----------------------------------------
 
 def read_volume_cache(path):
-    if not path.exists():
-        return {}
-    with open(path, newline="", encoding="utf-8") as f:
-        return {(row["patient_id"], row["generator"]): row for row in csv.DictReader(f)}
+    """Cache de la campagne 2, complété par les caches de la campagne 1 (mêmes sCT Li, Fu, Spadea)."""
+    cache = {}
+    paths = sorted(config.LEGACY_TESTBENCH_DIR.glob("*/volume_metrics.csv")) if config.LEGACY_TESTBENCH_DIR.is_dir() else []
+    for source in [*paths, path]:
+        if source.exists():
+            with open(source, newline="", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    cache[(row["patient_id"], row["generator"])] = {**row, "_from": str(source)}
+    return cache
 
 
 def append_volume_cache(path, row):
     is_new_file = not path.exists()
     with open(path, "a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=VOLUME_COLUMNS)
+        writer = csv.DictWriter(f, fieldnames=VOLUME_COLUMNS, extrasaction="ignore")
         if is_new_file:
             writer.writeheader()
         writer.writerow(row)
@@ -166,21 +142,32 @@ def volume_metrics(cache, cache_path, patient_id, generator, sct_path, sct, ct, 
     mtime = str(round(os.path.getmtime(sct_path)))
     cached = cache.get((patient_id, generator))
     if cached and cached["sct_mtime"] == mtime:
+        if cached["_from"] != str(cache_path):   # trouvé dans un cache de la campagne 1 : on le recopie
+            append_volume_cache(cache_path, cached)
+            cache[(patient_id, generator)] = {**cached, "_from": str(cache_path)}
         return {name: float(cached[name]) for name in ("mae_hu", "psnr_db", "ssim")}
 
     values = metrics.all_metrics(sct, ct, mask)
     row = {"patient_id": patient_id, "generator": generator, "sct_mtime": mtime, **values}
     append_volume_cache(cache_path, row)
-    cache[(patient_id, generator)] = row
+    cache[(patient_id, generator)] = {**row, "_from": str(cache_path)}
     return values
 
 
-# --- Programme principal ------------------------------------------------------------
+# --- Rendu ----------------------------------------------------------------------------
 
-def process_patient(patient_id, scts, split, style_name, renders_dir, cache, cache_path):
-    """Calcule les métriques et rend les coupes de tous les sCT d'un patient. Renvoie les lignes du CSV."""
-    style = config.RENDER_STYLES[style_name]
+def save_png(image, path):
+    """Écrit le PNG seulement s'il n'existe pas déjà (les rendus sont partagés entre affichages)."""
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image.save(path)
+    return path
+
+
+def process_patient(patient_id, scts, displays, cache, cache_path):
+    """Métriques et images de tous les sCT d'un patient. Renvoie {affichage: [(générateur, chemins, libellés, métriques)]}."""
     patient_dir = config.SYNTHRAD_DIR / patient_id
+    renders_dir = config.TESTBENCH_DIR / "renders" / patient_id
     ct_image = read_image(patient_dir / config.CT_FILE)
     ct = sitk.GetArrayFromImage(ct_image).astype(np.float32)
     mask = read_on_grid(patient_dir / config.MASK_FILE, ct_image) > 0.5
@@ -190,131 +177,143 @@ def process_patient(patient_id, scts, split, style_name, renders_dir, cache, cac
         print(f"    Attention : pixels non carrés ({spacing_x:.2f} × {spacing_y:.2f} mm), l'image sera déformée.")
 
     slices = choose_slices(mask)
-    source, source_scale = None, None
-    if style.get("with_source"):
-        # IRM d'entrée, sur la grille du CT, sans rien hors du corps (comme le sCT).
-        source = read_on_grid(patient_dir / config.SOURCE_FILE, ct_image)
-        source = np.where(mask, source, 0)
-        source_scale = float(np.percentile(source[mask], 99.5)) or 1.0
-    rows = []
+    boxes = [render.body_box(mask[z], config.CROP_MARGIN) for z in slices]
+    names = config.SLICE_NAMES
+
+    # IRM d'entrée, sur la grille du CT, sans rien hors du corps (comme le sCT).
+    source = read_on_grid(patient_dir / config.SOURCE_FILE, ct_image)
+    source = np.where(mask, source, 0)
+    source_scale = float(np.percentile(source[mask], 99.5)) or 1.0
+    mri_paths, mri_labels = [], []
+    for z, box, name in zip(slices, boxes, names):
+        path = renders_dir / f"mri_z{z:03d}.png"
+        if not path.exists():
+            save_png(render.render_source(render.crop(source[z], box, fill=0), source_scale, config.IMAGE_SIZE), path)
+        mri_paths.append(path)
+        mri_labels.append(f"MRI, {name} slice")
+
+    results = {display: [] for display in displays}
     for generator, sct_path in scts:
         sct = read_on_grid(sct_path, ct_image)
         volume = volume_metrics(cache, cache_path, patient_id, generator, sct_path, sct, ct, mask)
+        per_slice = [metrics.all_metrics(sct[z], ct[z], mask[z], suffix="_slice") for z in slices]
+        slice_metrics = {key: round(float(np.mean([m[key] for m in per_slice])), 4) for key in per_slice[0]}
+        shown = {z: (np.where(mask[z], sct[z], config.CT_MIN_HU) if config.MASK_OUTSIDE_BODY else sct[z]) for z in slices}
 
-        def render_one(z):
-            """(IRM ou None, sCT) de la coupe z, recadrés sur la même boîte."""
-            displayed = np.where(mask[z], sct[z], config.CT_MIN_HU) if config.MASK_OUTSIDE_BODY else sct[z]
-            box = render.body_box(mask[z], config.CROP_MARGIN)
-            image = render.render_slice(render.crop(displayed, box, fill=config.CT_MIN_HU), style)
-            mri = None
-            if source is not None:
-                mri = render.render_source(render.crop(source[z], box, fill=0), source_scale, style["size"])
-            return mri, image
+        tag = generator.replace("/", "-")
+        for display in displays:
+            paths, labels = list(mri_paths), list(mri_labels)
+            for view in config.DISPLAYS[display]:
+                style = {"windows": view["windows"], "size": config.IMAGE_SIZE}
+                for z, box, name in zip(slices, boxes, names):
+                    path = renders_dir / f"{tag}__{view['name']}_z{z:03d}.png"
+                    if not path.exists():
+                        save_png(render.render_slice(render.crop(shown[z], box, fill=config.CT_MIN_HU), style), path)
+                    paths.append(path)
+                    labels.append(f"generated CT, {view['label']}, {name} slice")
+            results[display].append((generator, paths, labels, {**volume, **slice_metrics}))
+    return slices, results
 
-        common = {
-            "split": split,
-            "patient_id": patient_id,
-            "center": center_of(patient_id),
-            "generator": generator,
-            "render_style": style_name,
-            **volume,
-            "maybe_seen_in_training": maybe_seen(generator, patient_id, split),
-        }
-        name = f"{patient_id}_{generator.replace('/', '-')}"
 
-        if style.get("stack"):
-            # Une seule image par sCT : ses coupes côte à côte. Les métriques de coupe sont la
-            # moyenne des coupes montrées ; slice_index est le même pour tous les générateurs
-            # d'un patient, ce qui garde la comparaison à anatomie égale (spearman_intra).
-            item_id = f"{name}_stack_{style_name}"
-            image_path = renders_dir / f"{item_id}.png"
-            pairs = [render_one(z) for z in slices]
-            if source is not None:   # IRM en haut, sCT en bas
-                image = render.grid([[mri for mri, _ in pairs], [sct_image for _, sct_image in pairs]])
-            else:
-                image = render.side_by_side(*[sct_image for _, sct_image in pairs])
-            image.save(image_path)
-            per_slice = [metrics.all_metrics(sct[z], ct[z], mask[z], suffix="_slice") for z in slices]
-            rows.append({
-                "item_id": item_id,
-                "image_path": image_path.relative_to(renders_dir.parent).as_posix(),
-                "slice_index": "+".join(str(z) for z in slices),
-                "slice_position": "+".join(str(p) for p in config.SLICE_POSITIONS),
-                **common,
-                **{key: float(np.mean([m[key] for m in per_slice])) for key in per_slice[0]},
-            })
-            continue
+def up_to_date(split, displays, patient_ids, found):
+    """Vrai si les testbench.csv existent déjà pour exactement ces sCT, et sont plus récents qu'eux."""
+    expected = {(p, generator) for p in patient_ids for generator, _ in found[p]}
+    newest_sct = max(path.stat().st_mtime for p in patient_ids for _, path in found[p])
+    for display in displays:
+        path = config.TESTBENCH_DIR / split / display / "testbench.csv"
+        if not path.exists() or path.stat().st_mtime < newest_sct:
+            return False
+        with open(path, newline="", encoding="utf-8") as f:
+            if {(row["patient_id"], row["generator"]) for row in csv.DictReader(f)} != expected:
+                return False
+    return True
 
-        for position, z in zip(config.SLICE_POSITIONS, slices):
-            item_id = f"{name}_z{z:03d}_{style_name}"
-            image_path = renders_dir / f"{item_id}.png"
-            mri, image = render_one(z)
-            (render.side_by_side(mri, image) if mri is not None else image).save(image_path)
-            rows.append({
-                "item_id": item_id,
-                "image_path": image_path.relative_to(renders_dir.parent).as_posix(),
-                "slice_index": z,
-                "slice_position": position,
-                **common,
-                **metrics.all_metrics(sct[z], ct[z], mask[z], suffix="_slice"),
-            })
-    return rows
+
+def write_testbench(path, rows):
+    # D'abord dans un fichier temporaire : si le script est interrompu pendant l'écriture,
+    # l'ancien testbench.csv reste intact.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    with open(temporary, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=TESTBENCH_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+    temporary.replace(path)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Métriques et rendu PNG des sCT : construit testbench.csv.")
-    parser.add_argument("--split", default="test", choices=["train", "val", "test"])
-    parser.add_argument("--style", default=config.DEFAULT_RENDER_STYLE, choices=config.RENDER_STYLES)
-    parser.add_argument("--max-patients", type=int, help="limiter le nombre de patients (pour un essai)")
+    parser = argparse.ArgumentParser(description="Métriques et images des sCT : construit les testbench.csv de la campagne 2.")
+    parser.add_argument("--split", default="val", choices=["val", "test"])
+    parser.add_argument("--display", nargs="+", choices=config.DISPLAYS, help="par défaut : tous les affichages")
+    parser.add_argument("--max-patients", type=int, help="essai : seulement les N premiers patients (phase 1 d'abord)")
+    parser.add_argument("--force", action="store_true", help="reconstruire même s'il est déjà à jour")
     args = parser.parse_args()
 
     if not config.SYNTHRAD_DIR.is_dir():
         raise SystemExit(f"Dossier introuvable : {config.SYNTHRAD_DIR} (voir SYNTHRAD_DIR dans config.py)")
 
-    patient_ids = read_split(args.split)
-    found = find_scts(args.split, patient_ids)
-    patient_ids = [p for p in patient_ids if found[p]]
-    if not patient_ids:
-        raise SystemExit(
-            f"Aucun sCT trouvé pour la partie '{args.split}'.\n"
-            f"Lancer d'abord predict.py --split {args.split} et/ou pretrained.py --split {args.split}."
-        )
+    displays = args.display or list(config.DISPLAYS)
+    assignments = {row["patient_id"]: row for row in read_assignments() if row["split"] == args.split}
+    patient_ids = sorted(assignments)
     if args.max_patients:
-        patient_ids = patient_ids[:args.max_patients]
+        patient_ids = trial_patients(args.split, args.max_patients)
+    found = find_scts(patient_ids)
 
-    output_dir = config.TESTBENCH_DIR / args.split / args.style
-    renders_dir = output_dir / "renders"
-    renders_dir.mkdir(parents=True, exist_ok=True)
-    cache_path = config.TESTBENCH_DIR / args.split / "volume_metrics.csv"
+    incomplete = [p for p in patient_ids if 0 < len(found[p]) < len(config.GENERATORS)]
+    patient_ids = [p for p in patient_ids if len(found[p]) >= 2]
+    if not patient_ids:
+        raise SystemExit(f"Aucun sCT trouvé pour la partie '{args.split}' : lancer d'abord predict.py et pretrained.py.")
+    if incomplete:
+        print(f"Attention : {len(incomplete)} patient(s) n'ont pas leurs {len(config.GENERATORS)} sCT "
+              f"(par exemple {incomplete[0]}) : relancer predict.py ou pretrained.py.")
+
+    if not args.force and up_to_date(args.split, displays, patient_ids, found):
+        print(f"Banc d'essai {args.split} déjà à jour ({len(patient_ids)} patients, {', '.join(displays)}) : "
+              "rien à refaire (--force pour le reconstruire).")
+        return
+
+    cache_path = config.TESTBENCH_DIR / "volume_metrics.csv"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache = read_volume_cache(cache_path)
 
-    generators = sorted({generator for p in patient_ids for generator, _ in found[p]})
-    print(f"{len(patient_ids)} patients ({args.split}), {len(generators)} générateurs : {', '.join(generators)}")
-    print(f"Rendu '{args.style}', {len(config.SLICE_POSITIONS)} coupes par sCT.\n")
+    print(f"{len(patient_ids)} patients ({args.split}), affichages : {', '.join(displays)}, "
+          f"{len(config.SLICE_POSITIONS)} coupes par sCT.\n")
 
-    rows = []
+    rows = {display: [] for display in displays}
     for i, patient_id in enumerate(patient_ids, start=1):
-        patient_rows = process_patient(patient_id, found[patient_id], args.split, args.style,
-                                       renders_dir, cache, cache_path)
-        rows += patient_rows
-        print(f"[{i}/{len(patient_ids)}] {patient_id} : {len(found[patient_id])} sCT, {len(patient_rows)} images")
+        slices, results = process_patient(patient_id, found[patient_id], displays, cache, cache_path)
+        assignment = assignments[patient_id]
+        for display, entries in results.items():
+            csv_dir = config.TESTBENCH_DIR / args.split / display
+            for generator, paths, labels, values in entries:
+                rows[display].append({
+                    "item_id": f"{patient_id}_{generator.replace('/', '-')}_{display}",
+                    "image_paths": "|".join(os.path.relpath(p, csv_dir).replace(os.sep, "/") for p in paths),
+                    "image_labels": "|".join(labels),
+                    "split": args.split,
+                    "phase1": assignment["phase1"],
+                    "patient_id": patient_id,
+                    "center": center_of(patient_id),
+                    "fold": assignment["fold"],
+                    "generator": generator,
+                    "display": display,
+                    "slice_indices": "+".join(str(z) for z in slices),
+                    **values,
+                    "maybe_seen_in_training": maybe_seen(generator, patient_id),
+                })
+        print(f"[{i}/{len(patient_ids)}] {patient_id} : {len(found[patient_id])} sCT", flush=True)
 
-    # On écrit d'abord dans un fichier temporaire : si le script est interrompu pendant
-    # l'écriture, l'ancien testbench.csv reste intact.
-    testbench_csv = output_dir / "testbench.csv"
-    temporary = testbench_csv.with_suffix(".tmp")
-    with open(temporary, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=TESTBENCH_COLUMNS)
-        writer.writeheader()
-        writer.writerows(rows)
-    temporary.replace(testbench_csv)
+    for display in displays:
+        path = config.TESTBENCH_DIR / args.split / display / "testbench.csv"
+        write_testbench(path, rows[display])
+        print(f"{display:<11} : {len(rows[display])} sCT -> {path}")
 
-    print(f"\n{len(rows)} images. Banc d'essai : {testbench_csv}")
-    print("MAE moyenne du volume par générateur (HU) :")
-    for generator in generators:
-        values = {(r["patient_id"]): r["mae_hu"] for r in rows if r["generator"] == generator}
+    print("\nMAE moyenne du volume par générateur (HU) :")
+    first = rows[displays[0]]
+    for generator in config.GENERATORS:
+        values = [r["mae_hu"] for r in first if r["generator"] == generator]
         if values:
-            print(f"  {generator:<28} {np.mean(list(values.values())):7.1f}   ({len(values)} patients)")
+            print(f"  {generator:<20} {np.mean(values):7.1f}   ({len(values)} patients)")
 
 
 if __name__ == "__main__":

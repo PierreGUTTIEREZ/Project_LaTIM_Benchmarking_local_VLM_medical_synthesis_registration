@@ -8,13 +8,39 @@ import torch
 import config
 
 
-def read_split(split):
-    """Identifiants des patients d'une partie : 'train', 'val' ou 'test'."""
+def read_assignments():
+    """Lignes du découpage (make_split.py) : [{patient_id, center, fold, split, phase1}, ...]."""
     if not config.SPLIT_CSV.exists():
         raise SystemExit(f"{config.SPLIT_CSV} introuvable : lancer d'abord make_split.py.")
-
     with open(config.SPLIT_CSV, newline="", encoding="utf-8") as f:
-        return [row["patient_id"] for row in csv.DictReader(f) if row["split"] == split]
+        rows = list(csv.DictReader(f))
+    for row in rows:
+        row["fold"] = int(row["fold"])
+        row["phase1"] = int(row.get("phase1") or 0)
+    return rows
+
+
+def read_split(split):
+    """Identifiants des patients d'une partie : 'val', 'test' ou 'all' (tous les patients)."""
+    return [row["patient_id"] for row in read_assignments() if split == "all" or row["split"] == split]
+
+
+def read_folds():
+    """{patient_id: groupe de validation croisée}."""
+    return {row["patient_id"]: row["fold"] for row in read_assignments()}
+
+
+def trial_patients(split, n):
+    """Les n patients d'une partie retenus pour un essai rapide (--max-patients n).
+
+    Toujours les mêmes dans tous les scripts (predict, pretrained, make_testbench, dose) : ceux de
+    la phase 1 d'abord, puis par identifiant. Un essai a ainsi ses 5 sCT pour chaque patient.
+    """
+    if split == "all":
+        return trial_patients("val", n) + trial_patients("test", n)
+    rows = [row for row in read_assignments() if row["split"] == split]
+    rows.sort(key=lambda row: (-row["phase1"], row["patient_id"]))
+    return [row["patient_id"] for row in rows[:n]]
 
 
 def normalize_source(source, mask):

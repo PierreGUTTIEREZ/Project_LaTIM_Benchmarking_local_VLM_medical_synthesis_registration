@@ -2,7 +2,7 @@
 
     uv run python dose.py --split val                    # tous les sCT de val, photons et protons
     uv run python dose.py --split val --max-patients 2   # essai rapide
-    uv run python dose.py --modality photons             # test, photons seulement
+    uv run python dose.py --split test --modality photons
 
 Principe, le même que celui du challenge SynthRAD2023 :
 
@@ -27,9 +27,10 @@ Métriques, pour chaque modalité (photons, protons) :
 D98 est la dose reçue par au moins 98 % de la cible (sa couverture), D2 la dose reçue par les
 2 % les plus irradiés (son point chaud).
 
-Écrit work/testbench/<split>/dose_metrics.csv, une ligne par (patient, générateur, modalité).
+Écrit work/testbench_v2/<split>/dose_metrics.csv, une ligne par (patient, générateur, modalité).
 analyze.py y prend les métriques automatiquement : il suffit de le relancer, sans refaire le
-benchmark. Les sCT déjà traités sont sautés : on peut relancer après une coupure.
+benchmark. Les sCT déjà traités sont sautés : on peut relancer après une coupure. Les doses des
+sCT Li, Fu et Spadea déjà calculées en campagne 1 sont reprises telles quelles.
 
 Le calcul tourne sur le processeur (DOSE_USE_GPU) : il peut tourner pendant le benchmark des VLM.
 """
@@ -48,8 +49,9 @@ import numpy as np
 import SimpleITK as sitk
 
 import config
-from data import read_split
-from make_testbench import find_scts, read_image, read_on_grid
+from data import read_split, trial_patients
+from make_testbench import read_image, read_on_grid
+from sct_paths import find_scts
 
 METRIC_NAMES = ["gamma", "dose_diff", "ptv_d98", "ptv_d2", "body_dmean"]
 CACHE_COLUMNS = ["patient_id", "generator", "modality", "sct_mtime", *METRIC_NAMES]
@@ -208,16 +210,21 @@ def compare_doses(reference_dose, evaluated_dose, target, body, reference):
 # --- Cache ------------------------------------------------------------------------------
 
 def read_cache(path):
-    if not path.exists():
-        return {}
-    with open(path, newline="", encoding="utf-8") as f:
-        return {(r["patient_id"], r["generator"], r["modality"]): r for r in csv.DictReader(f)}
+    """Cache de la campagne 2, complété par ceux de la campagne 1 (mêmes sCT Li, Fu et Spadea)."""
+    cache = {}
+    legacy = sorted(config.LEGACY_TESTBENCH_DIR.glob("*/dose_metrics.csv")) if config.LEGACY_TESTBENCH_DIR.is_dir() else []
+    for source in [*legacy, path]:
+        if source.exists():
+            with open(source, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    cache[(r["patient_id"], r["generator"], r["modality"])] = {**r, "_from": str(source)}
+    return cache
 
 
 def append_cache(path, row):
     is_new_file = not path.exists()
     with open(path, "a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=CACHE_COLUMNS)
+        writer = csv.DictWriter(f, fieldnames=CACHE_COLUMNS, extrasaction="ignore")
         if is_new_file:
             writer.writeheader()
         writer.writerow(row)
@@ -225,14 +232,17 @@ def append_cache(path, row):
 
 # --- Programme principal ------------------------------------------------------------------
 
-def process_patient(patient_id, scts, modalities, split, cache, cache_path):
+def process_patient(patient_id, scts, modalities, cache, cache_path):
     """Plan sur le vrai CT puis recalcul sur chaque sCT pas encore traité. Renvoie le nombre de calculs."""
-    todo = {
-        modality: [(generator, path) for generator, path in scts
-                   if cache.get((patient_id, generator, modality), {}).get("sct_mtime")
-                   != str(round(os.path.getmtime(path)))]
-        for modality in modalities
-    }
+    todo = {modality: [] for modality in modalities}
+    for modality in modalities:
+        for generator, path in scts:
+            cached = cache.get((patient_id, generator, modality), {})
+            if cached.get("sct_mtime") != str(round(os.path.getmtime(path))):
+                todo[modality].append((generator, path))
+            elif cached["_from"] != str(cache_path):   # calculé en campagne 1 : on le recopie
+                append_cache(cache_path, cached)
+                cache[(patient_id, generator, modality)] = {**cached, "_from": str(cache_path)}
     if not any(todo.values()):
         return 0
 
@@ -251,7 +261,7 @@ def process_patient(patient_id, scts, modalities, split, cache, cache_path):
             continue
         start = time.perf_counter()
         plan_data, reference_dose = plan_on_ct(ct_hu, reference, body, target, modality)
-        output_dir = config.DOSE_DIR / split / patient_id
+        output_dir = config.DOSE_DIR / patient_id
         output_dir.mkdir(parents=True, exist_ok=True)
         sitk.WriteImage(as_image(reference_dose, reference), str(output_dir / f"dose_ct_{modality}.nii.gz"))
         coverage = np.percentile(reference_dose[target], 2) / config.DOSE_PRESCRIPTION_GY * 100
@@ -264,7 +274,7 @@ def process_patient(patient_id, scts, modalities, split, cache, cache_path):
             row = {"patient_id": patient_id, "generator": generator, "modality": modality,
                    "sct_mtime": str(round(os.path.getmtime(path))), **values}
             append_cache(cache_path, row)
-            cache[(patient_id, generator, modality)] = row
+            cache[(patient_id, generator, modality)] = {**row, "_from": str(cache_path)}
             print(f"      {generator:<28} gamma {values['gamma']:5.1f} %   "
                   f"écart de dose {values['dose_diff']:.2f} %", flush=True)
             done += 1
@@ -273,7 +283,7 @@ def process_patient(patient_id, scts, modalities, split, cache, cache_path):
 
 def main():
     parser = argparse.ArgumentParser(description="Métriques de dose (gamma, DVH) des sCT contre le vrai CT.")
-    parser.add_argument("--split", default="test", choices=["train", "val", "test"])
+    parser.add_argument("--split", default="val", choices=["val", "test"])
     parser.add_argument("--modality", choices=config.DOSE_MODALITIES, help="par défaut : toutes")
     parser.add_argument("--max-patients", type=int, help="limiter le nombre de patients (pour un essai)")
     args = parser.parse_args()
@@ -281,14 +291,11 @@ def main():
     import_pyradplan()
     modalities = [args.modality] if args.modality else config.DOSE_MODALITIES
 
-    patient_ids = read_split(args.split)
-    found = find_scts(args.split, patient_ids)
+    patient_ids = trial_patients(args.split, args.max_patients) if args.max_patients else read_split(args.split)
+    found = find_scts(patient_ids)
     patient_ids = [p for p in patient_ids if found[p]]
     if not patient_ids:
         raise SystemExit(f"Aucun sCT trouvé pour la partie '{args.split}' : lancer d'abord predict.py et/ou pretrained.py.")
-    if args.max_patients:
-        patient_ids = patient_ids[:args.max_patients]
-
     cache_path = config.TESTBENCH_DIR / args.split / "dose_metrics.csv"
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache = read_cache(cache_path)
@@ -299,7 +306,7 @@ def main():
     for i, patient_id in enumerate(patient_ids, start=1):
         print(f"[{i}/{len(patient_ids)}] {patient_id} : {len(found[patient_id])} sCT", flush=True)
         try:
-            if process_patient(patient_id, found[patient_id], modalities, args.split, cache, cache_path) == 0:
+            if process_patient(patient_id, found[patient_id], modalities, cache, cache_path) == 0:
                 print("    déjà fait")
         except Exception as error:
             # Un patient qui échoue ne doit pas arrêter les autres. Ctrl+C arrête tout, lui.

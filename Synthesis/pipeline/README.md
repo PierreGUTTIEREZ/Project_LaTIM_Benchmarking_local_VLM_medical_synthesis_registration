@@ -1,145 +1,142 @@
-# Pipeline : banc d'essai des VLM juges
+# Pipeline : les VLM comme juges des sCT (campagne 2)
 
-Ce dossier fait noter des images de CT synthétiques (sCT) par plusieurs VLM locaux servis par Ollama, et enregistre les scores dans un CSV.
-
-Toutes les commandes se lancent **sur la station**, depuis ce dossier (`cd Synthesis/pipeline`), après un `uv sync` (voir le README de `Synthesis/`).
+Ce dossier fait noter les sCT du banc d'essai par des VLM locaux servis par Ollama, puis compare
+leurs notes aux vraies métriques. Normalement, tout se lance avec `bash run_all.sh` (dossier
+`Synthesis/`) ; les commandes ci-dessous servent à refaire une étape à la main, sur la station,
+depuis ce dossier (`cd Synthesis/pipeline`), après un `uv sync`.
 
 | Fichier | Rôle |
 |---|---|
-| `config.py` | adresse du serveur Ollama, liste des modèles, prompts, graine, réglages de l'analyse |
+| `config.py` | serveur Ollama, modèles, consignes, nouveaux essais, réglages de l'analyse |
 | `vlm_manager.py` | charger, décharger et lister les modèles (module et ligne de commande) |
-| `judge.py` | faire noter une image par un VLM (score 0–100 et justification, JSON imposé) |
-| `benchmark.py` | boucle complète : tous les modèles × toutes les images, vers un CSV |
-| `analyze.py` | rattache les notes aux métriques et produit le leaderboard des juges |
-| `compare.py` | rassemble les leaderboards de tous les rendus et prompts dans `results/analysis/configurations.csv` |
+| `judge.py` | faire juger un sCT (plusieurs images dans un message) : explication puis note sur 100 |
+| `benchmark.py` | tous les modèles × toutes les consignes × tous les sCT, vers un CSV |
+| `analyze.py` | rattache les notes aux métriques, leaderboard, choix de l'affichage ou de la configuration |
+| `plan.py` | ce que va faire `run_all.sh`, avec une estimation de durée |
 
-## Modèles et prompts
+## Modèles
 
-`MODELS` (dans `config.py`) ne garde que la version la plus récente de chaque famille : `qwen3.8:27b` (Qwen), `gemma4:latest` (Gemma), `medgemma:latest` (MedGemma, médical) et `llava:7b` (LLaVA, la baseline), plus `hf.co/mradermacher/WeVisOne-VL-4B-GGUF:Q4_K_M` (WeVisOne-VL 4B de Tencent, un Qwen3-VL affiné pour la détection et la segmentation, pris en GGUF sur Hugging Face car absent du catalogue Ollama). Environ 2 h 30 par couple (prompt, rendu) sur val, dont 1 h 10 pour Qwen3.8 et 55 min pour Gemma 4, qui réfléchissent avant de répondre. Pour garder aussi le meilleur juge du premier benchmark : `MODELS="qwen3.8:27b gemma4:latest medgemma:latest llava:7b qwen3-vl:30b"` (environ 30 min de plus). Un modèle qu'Ollama ne déclare pas capable de « vision » est sauté avec un message : c'est ce qui arriverait si la partie vision d'un GGUF de Hugging Face n'était pas chargée. La liste complète reste dans `MODELS_ALL`.
+Seulement des modèles locaux de 27 à 36 milliards de paramètres, déjà installés sur latim5090 et
+capables de lire plusieurs images, utilisés tels quels :
 
-| Prompt | Idée |
+| Modèle | Remarque |
 |---|---|
-| `realism_v1` | réalisme global, avec une liste d'artefacts (prompt par défaut) |
-| `neutral_v1` | formulation neutre : « note la qualité de cette coupe », sans parler d'IA ni d'artefacts |
-| `brain_rubric_v1` | barème par tranches de 20 points et points à regarder sur un crâne |
-| `defects_v1` | partir de 100 et retirer des points par défaut trouvé |
-| `mri_pair_v1` | rendu `mri_sct` seulement : l'IRM à gauche, le sCT à droite, le sCT est-il cohérent avec l'IRM ? |
-| `volume_v1` | rendu `sct3` seulement : les 3 coupes d'un même sCT côte à côte, une note pour tout le scanner |
-| `mri3_realism_v1`, `mri3_consistency_v1`, `mri3_rubric_v1`, `mri3_defects_v1`, `mri3_neutral_v1` | rendus `mri3_gray`, `mri3_brain`, `mri3_rgb3` seulement : l'IRM en haut, le sCT en bas aux 3 hauteurs ; mêmes idées que realism_v1, mri_pair_v1, brain_rubric_v1, defects_v1 et neutral_v1, et le même texte pour les trois couleurs |
+| `qwen3.8:27b` | le meilleur juge de la campagne 1 (référence) |
+| `qwen3-vl:32b` | Qwen3-VL dense, 33 milliards |
+| `qwen3-vl:30b` | Qwen3-VL MoE (environ 3 milliards actifs) : rapide |
+| `qwen3.6:35b-a3b` | Qwen 3.6 MoE, 36 milliards |
+| `gemma4:31b` | Gemma 4 (Google) |
+| `medgemma:27b` | MedGemma 27B (Google, médical) |
 
-`benchmark.py` refuse un prompt qui ne va pas avec le rendu du banc d'essai (`PROMPT_STYLES` dans `config.py`) et prend tout seul `mri_pair_v1` sur un banc d'essai `mri_sct` et `volume_v1` sur un banc d'essai `sct3`.
+Les modèles de 4 à 13 milliards de la campagne 1 sont retirés, ainsi que les copies modifiées par
+d'autres groupes (noms en `-5090` ou `odytrice/...`).
 
-Avec `sct3`, l'unité n'est plus la coupe mais le sCT : 270 images sur val au lieu de 810. Dans le leaderboard, `spearman_mae_hu_slice` compare alors la note à la MAE moyenne des 3 coupes montrées, et `correlations.csv` donne aussi la corrélation avec la MAE du volume entier (`mae_hu`) et la dose. `spearman_intra` reste la comparaison à anatomie égale : les 10 sCT d'un même patient. On ne modifie jamais un prompt déjà utilisé : on en ajoute un nouveau (`_v2`), sinon les anciennes notes ne correspondent plus au texte.
+## Ce que reçoit le VLM
+
+Un seul message avec des images séparées, dans cet ordre : les 3 coupes de l'IRM (bas, milieu,
+haut), puis les mêmes coupes du sCT, dans un ou deux affichages (6 ou 9 images). Le texte commence
+par la description de chaque image, écrite à partir du banc d'essai :
+
+```
+You are given 6 images of the same patient's head, in this order:
+Image 1: MRI, lower slice.
+...
+Image 4: generated CT, brain window (0 to 80 HU), lower slice.
+...
+```
+
+puis la consigne. Les trois consignes (`PROMPTS` dans `config.py`) demandent d'abord une
+explication de 3 à 5 phrases (ce qui est correct, puis chaque défaut avec le numéro de l'image, la
+région et la gravité), puis une note sur 100 avec des repères (100 = indiscernable d'un vrai CT,
+80 = défauts mineurs, 60 = défauts visibles, 40 = défauts majeurs, 20 ou moins = inutilisable) :
+
+| Consigne | Idée |
+|---|---|
+| `quality_v1` | jugement global, défauts subtils compris (consigne de la phase 1) |
+| `mri_consistency_v1` | chaque structure du CT est-elle là où l'IRM la montre ? |
+| `checklist_v1` | liste de contrôle région par région : crâne, cerveau, ventricules, sinus, tissus mous, artefacts |
+
+La réponse est imposée par un schéma JSON (`{"assessment": ..., "score": ...}`, explication
+d'abord). Le VLM ne voit jamais le vrai CT ni les métriques. On ne modifie jamais une consigne
+déjà utilisée : on en ajoute une nouvelle (`_v2`).
 
 ## Gérer les modèles
 
 ```bash
 uv run python vlm_manager.py list                     # modèles installés
 uv run python vlm_manager.py ps                       # ce qui est en mémoire
-uv run python vlm_manager.py load medgemma:latest     # charger en VRAM (affiche le temps et la VRAM)
-uv run python vlm_manager.py unload medgemma:latest   # décharger
-uv run python vlm_manager.py pull <modèle>            # télécharger (cache partagé : vérifier df -h / avant)
-uv run python vlm_manager.py info                     # version exacte de chaque modèle → results/ollama_models.csv
+uv run python vlm_manager.py load qwen3-vl:30b        # charger (affiche le temps et la VRAM)
+uv run python vlm_manager.py unload qwen3-vl:30b      # décharger
+uv run python vlm_manager.py info                     # version exacte de chaque modèle -> results/v2/ollama_models.csv
 ```
 
-Le GPU est partagé : avant de lancer quoi que ce soit, `ps` permet de voir si quelqu'un d'autre l'utilise. On ne décharge jamais le modèle de quelqu'un d'autre.
+Le GPU est partagé : avant de lancer quoi que ce soit, `ps` montre si quelqu'un d'autre l'utilise.
+On ne décharge jamais le modèle de quelqu'un d'autre.
 
-## Tester un modèle sur une image
+## Tester un modèle sur un sCT
 
 ```bash
-uv run python judge.py medgemma:latest chemin/vers/image.png
+TB=../sct_generation/work/testbench_v2/val/cerveau/testbench.csv
+uv run python judge.py qwen3-vl:30b $TB --show-prompt                           # première ligne du banc d'essai
+uv run python judge.py qwen3.8:27b $TB --item 1BA001_fedsynth-li_cerveau --prompt checklist_v1
 ```
 
-## Lancer le banc d'essai
-
-Le banc d'essai est le `testbench.csv` produit par `sct_generation/make_testbench.py`. Seules les colonnes `item_id`, `image_path` et `render_style` sont lues ici. On commence petit, sur val, avec le modèle le plus rapide :
+## Lancer le benchmark
 
 ```bash
-uv run python benchmark.py --testbench ../sct_generation/work/testbench/val/gray/testbench.csv --models medgemma:latest
+uv run python benchmark.py --testbench $TB --models qwen3-vl:30b --max-patients 2     # essai
+uv run python benchmark.py --testbench ../sct_generation/work/testbench_v2/val/*/testbench.csv --phase1
+uv run python benchmark.py --testbench $TB --prompts quality_v1 mri_consistency_v1 checklist_v1
 ```
 
-puis on lance tous les modèles de `config.py`, de préférence aux heures creuses :
-
-```bash
-uv run python benchmark.py --testbench ../sct_generation/work/testbench/val/gray/testbench.csv            # modèles déjà installés
-uv run python benchmark.py --testbench ../sct_generation/work/testbench/val/gray/testbench.csv --pull     # télécharge aussi les manquants
-```
-
-Pour chaque modèle, le benchmark le télécharge si besoin (avec `--pull`), le charge en VRAM, lui fait noter toutes les images, puis le décharge avant de passer au suivant. Sans `--pull`, un modèle absent du cache est sauté avec un message. Un modèle qui ne se télécharge pas ou ne se charge pas est signalé et le benchmark passe au suivant. Pour ajouter un nouveau modèle au benchmark, il suffit de l'ajouter à `MODELS` dans `config.py` (ou de le passer avec `--models`).
-
-Le banc d'essai de test ne se lance qu'une fois, à la fin, quand prompt et rendu ont été choisis sur val.
-
-Les résultats sont écrits dans `Synthesis/results/judgements.csv`, une ligne par jugement :
+Chaque modèle est chargé une fois, juge tout ce qui reste à faire (toutes les consignes, tous les
+bancs d'essai donnés), puis est déchargé. Résultats dans `results/v2/judgements.csv`, écrit au fur
+et à mesure ; relancer la même commande saute ce qui est déjà jugé et retente les erreurs.
 
 | Colonne | Contenu |
 |---|---|
-| `model`, `prompt_name`, `item_id` | qui a jugé quoi, avec quel prompt |
-| `score`, `reason` | réponse du VLM |
-| `latency_s` | temps de réponse pour cette image |
-| `vram_gb` | VRAM occupée par le modèle |
-| `error` | vide si tout s'est bien passé |
-| `timestamp` | date et heure du jugement |
-| `attempt` | essai qui a donné la note (1 = protocole de base, 2 ou 3 = nouvel essai) |
-| `tokens`, `thinking_chars` | tokens générés (réflexion comprise) et longueur de la réflexion cachée |
-| `retry_errors` | erreurs des essais ratés, séparées par « \| » |
-| `model_digest` | empreinte du modèle (détails dans `results/ollama_models.csv`) |
+| `model`, `prompt_name`, `item_id`, `display` | qui a jugé quel sCT, avec quelle consigne et quel affichage |
+| `score`, `assessment` | la note et l'explication du VLM |
+| `latency_s`, `vram_gb` | temps de réponse et VRAM occupée |
+| `error`, `attempt`, `retry_errors` | vide si tout va bien ; essai qui a donné la note ; erreurs des essais ratés |
+| `tokens`, `prompt_tokens`, `thinking_chars` | tokens générés, tokens lus (images comprises), longueur de la réflexion cachée |
+| `model_digest`, `timestamp` | empreinte du modèle (voir `results/v2/ollama_models.csv`), date |
 
-Si le script est interrompu, il suffit de le relancer avec la même commande : les jugements déjà faits sont sautés, et les images restées en erreur (ou notées sans justification) sont retentées. Un ancien `judgements.csv` reçoit automatiquement les nouvelles colonnes (une copie de l'ancien fichier est gardée à côté).
+Une réponse en échec (coupée au plafond de tokens, « token repeat limit » d'Ollama, explication vide)
+est retentée jusqu'à 3 fois : protocole de base (température 0, graine 42), puis avec un rappel du
+format JSON, puis avec un peu d'aléa et sans réflexion. Les modèles qui réfléchissent avant de
+répondre ont un plafond de 8 192 tokens, les autres 2 048 ; le contexte est de 16 384 tokens.
 
-### Erreurs et nouveaux essais
-
-Les réponses sont plafonnées à `NUM_PREDICT` tokens (2 048), ou `NUM_PREDICT_THINKING` (8 192) pour les modèles qui réfléchissent avant de répondre : un modèle qui se met à boucler est coupé au lieu de bloquer. Une image en échec est retentée aussitôt, jusqu'à `MAX_ATTEMPTS` essais au total :
-
-| Essai | Réglage |
-|---|---|
-| 1 | protocole de base : consigne seule, température 0, graine 42 |
-| 2 | même chose, plus un message système qui rappelle le format JSON attendu |
-| 3 | en plus, température 0,7, pénalité de répétition 1,3, graine 43, et pas de réflexion si le modèle le permet |
-
-Les erreurs rattrapées sont surtout « réponse coupée » (boucle, ou réflexion trop longue) et « token repeat limit reached (status code: 500) » (Ollama arrête lui-même une boucle). `analyze.py` compte à part les images notées après un nouvel essai (colonne `n_retried` du leaderboard).
-
-## Analyser les notes
+## Analyser
 
 ```bash
-uv run python analyze.py --testbench ../sct_generation/work/testbench/val/gray/testbench.csv
+uv run python analyze.py --testbench ../sct_generation/work/testbench_v2/val/*/testbench.csv --phase1 \
+    --select display --outdir ../results/v2/analysis/phase1
+uv run python analyze.py --testbench $TB --select config --outdir ../results/v2/analysis/phase2
 ```
 
-Le script rattache chaque note aux métriques de l'image grâce à `item_id` (seules les notes de ce banc d'essai sont prises), puis écrit dans `results/analysis/<split>_<style>/` :
-
-| Fichier | Contenu |
-|---|---|
-| `leaderboard.csv` | une ligne par (modèle, prompt), du meilleur juge au moins bon |
-| `correlations.csv` | Spearman entre la note et chaque métrique (coupe et volume) |
-| `filtering.csv` | gain d'un filtrage par le juge, comparé à un filtrage oracle et au hasard |
-| `generators.csv` | qualité de chaque générateur de sCT, dont la MAE par centre |
-| `scores_and_metrics.csv` | chaque note avec les métriques de l'image notée |
-| `scatter.png` | note du VLM en fonction de la MAE de la coupe, un graphique par modèle |
-
-Les corrélations sont **orientées** : +1 veut toujours dire « le VLM donne les meilleures notes aux meilleurs sCT », 0 « aucun lien ». Pour la MAE, où plus bas = meilleur, on change donc le signe. Les colonnes principales du leaderboard :
+Toutes les corrélations sont **orientées** : +1 = le VLM donne les meilleures notes aux meilleurs
+sCT, 0 = au hasard. Colonnes principales de `leaderboard.csv`, une ligne par (modèle, consigne,
+affichage) :
 
 | Colonne | Question |
 |---|---|
-| `spearman_mae_hu_slice` (+ `_ci_low`, `_ci_high`) | le classement des notes suit-il celui de la MAE ? Intervalle de confiance à 95 % par bootstrap sur les patients |
-| `pearson_mae_hu_slice` | relation linéaire entre note et MAE |
-| `spearman_intra` | à anatomie égale (même patient, même coupe), le VLM classe-t-il bien les sCT des différents générateurs ? La mesure la plus stricte |
-| `auroc` | le VLM sépare-t-il les coupes acceptables (MAE < `ACCEPTABLE_THRESHOLD`) des autres ? 0,5 = hasard |
-| `auroc_80`, `auroc_120` | la même chose avec un seuil de 80 et de 120 HU : le classement des juges ne doit pas dépendre du seuil |
-| `n_errors`, `n_retried` | images restées en échec (une note sans justification compte comme un échec), et images notées seulement après un nouvel essai |
-| `score_std` | dispersion des notes : proche de 0, le VLM donne toujours la même note |
-| `latency_s_mean`, `vram_gb` | coût du juge |
+| `spearman_intra` (+ intervalle de confiance) | **la mesure principale** : pour chaque patient, le classement de ses 5 sCT par le VLM suit-il celui de leur MAE (coupes montrées) ? Moyenne sur les patients |
+| `pair_accuracy`, `n_pairs` | pour les paires de sCT d'un même patient dont la MAE diffère d'au moins 10 HU : part des paires bien ordonnées (0,5 = hasard) |
+| `spearman_global` | corrélation sur tous les sCT, patients mélangés |
+| `auroc` | séparation des sCT sous / au-dessus de 100 HU de MAE |
+| `gain_vs_oracle` | garder la moitié la mieux notée : 1 = aussi bien que l'oracle, 0 = pas mieux que le hasard |
+| `score_std`, `coverage`, `n_errors`, `n_retried` | dispersion des notes, part des sCT notés, échecs, nouveaux essais |
 
-Si `sct_generation/dose.py` a tourné sur la même partie du split, ses métriques de dose (gamma, écarts de DVH, en photons et en protons) sont ajoutées automatiquement à `correlations.csv` et `generators.csv`. Il suffit de relancer `analyze.py`, sans refaire le benchmark.
+Les intervalles de confiance à 95 % viennent d'un bootstrap sur les patients. Le leaderboard
+contient aussi une **référence** qui ne regarde pas l'image : elle note chaque sCT d'après le rang
+moyen de son générateur (sur le test, appris sur val). Un VLM utile doit faire mieux qu'elle.
 
-## Comparer les configurations
+Autres fichiers : `comparisons.csv` (chaque configuration contre la meilleure, sur les mêmes
+patients), `by_center.csv` (par hôpital et sans le centre C), `correlations.csv` (chaque métrique :
+coupes, volume, dose), `generators.csv`, `scores_and_metrics.csv` (chaque note et son explication
+avec les métriques) et `selection.json` (le choix fait : meilleur affichage en moyenne sur les
+modèles en phase 1, meilleure configuration en phase 2, parmi celles notées à 90 % au moins).
 
-```bash
-uv run python compare.py --split val
-```
-
-rassemble les `leaderboard.csv` de tous les dossiers `results/analysis/<split>_<style>/` dans `results/analysis/configurations_val.csv` (sans `--split` : `configurations.csv`, val et test), une ligne par (rendu, modèle, prompt), de la meilleure corrélation à la moins bonne. On choisit la configuration sur val, puis on lance le test une seule fois avec elle.
-
-La métrique de référence, le seuil d'acceptabilité, le nombre de tirages du bootstrap et la part gardée au filtrage se règlent dans la section « Analyse » de `config.py`.
-
-## Règle importante
-
-Le VLM ne voit que le PNG et le prompt. Les métriques (MAE, PSNR, SSIM, gamma, DVH) ne sont jamais lues par `benchmark.py`. On les rattache aux scores au moment de l'analyse, grâce à `item_id`.
+Pour le test, `--selected ../results/v2/analysis/phase2/selection.json` marque la configuration
+choisie sur val : c'est son résultat sur test qui compte.

@@ -1,4 +1,4 @@
-"""Pré-traite une fois pour toutes les volumes SynthRAD2023 utilisés par le split.
+"""Pré-traite une fois pour toutes les volumes SynthRAD2023 de tous les patients du découpage.
 
 Pour chaque patient, on lit la source (IRM), le CT et le masque du corps, on les normalise
 dans [0, 1] et on les enregistre en .npy dans work/cache/<patient>/.
@@ -9,7 +9,7 @@ Un .npy se lit coupe par coupe, presque instantanément.
 
 Le script saute les patients déjà pré-traités : on peut le relancer sans risque.
 
-    python preprocess.py
+    uv run python preprocess.py
 """
 
 import numpy as np
@@ -45,7 +45,7 @@ def main():
     if not config.SYNTHRAD_DIR.is_dir():
         raise SystemExit(f"Dossier introuvable : {config.SYNTHRAD_DIR} (voir SYNTHRAD_DIR dans config.py)")
 
-    patients = read_split("train") + read_split("val") + read_split("test")
+    patients = read_split("all")
     for i, patient_id in enumerate(patients, start=1):
         if (config.CACHE_DIR / patient_id / "mask.npy").exists():
             print(f"[{i}/{len(patients)}] {patient_id} : déjà fait")

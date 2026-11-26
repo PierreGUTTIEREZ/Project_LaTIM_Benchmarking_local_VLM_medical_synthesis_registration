@@ -2,12 +2,37 @@
 
 | Dossier | Rôle |
 |---|---|
-| [`sct_generation/`](sct_generation/) | produire des sCT de qualité variée (U-Net entraîné par nos soins + 3 modèles pré-entraînés), puis le banc d'essai : métriques et rendu PNG |
-| [`pipeline/`](pipeline/) | faire noter les PNG par les VLM via Ollama, puis analyser les notes (leaderboard) |
-| [`results/`](results/) | CSV des jugements des VLM et résultats de l'analyse |
-| [`report/`](report/) | rapport scientifique (`rapport.pdf`, source LaTeX), diaporama de restitution (`restitution.pptx`) et scripts qui les régénèrent depuis `results/` |
+| [`sct_generation/`](sct_generation/) | produire les sCT (U-Net en validation croisée + 3 modèles publiés), puis le banc d'essai : métriques contre le vrai CT et images envoyées aux VLM |
+| [`pipeline/`](pipeline/) | faire noter les sCT par les VLM via Ollama, puis analyser les notes (leaderboard) |
+| [`results/`](results/) | jugements des VLM et analyses : campagne 1 dans `results/`, campagne 2 dans `results/v2/` |
+| [`report/`](report/) | rapports et présentations de la campagne 1, et les scripts qui les régénèrent |
 
-Le guide complet, avec le tutoriel commande par commande, est dans [`Mode d'emploi du volet Synthèse.html`](Mode%20d'emploi%20du%20volet%20Synth%C3%A8se.html).
+Le guide complet est dans [`Mode d'emploi du volet Synthèse.html`](Mode%20d'emploi%20du%20volet%20Synth%C3%A8se.html).
+
+## Campagne 2 (novembre 2026)
+
+La question n'est plus « le VLM distingue-t-il un bon sCT d'un sCT raté ? », mais « parmi plusieurs
+sCT **corrects** d'un même patient, le VLM sait-il dire lequel est le meilleur ? ».
+
+- **sCT** : 5 par patient, tous corrects. Notre U-Net à 50 et 100 époques, entraîné en validation
+  croisée à 5 groupes (chaque patient est prédit par un U-Net qui ne l'a jamais vu), et les trois
+  modèles publiés Li, Fu et Spadea. Les 180 patients du cerveau de SynthRAD2023.
+- **VLM** : seulement des modèles locaux de 27 à 36 milliards de paramètres, tels quels (aucun
+  réentraînement) : `qwen3.8:27b`, `qwen3-vl:32b`, `qwen3-vl:30b`, `qwen3.6:35b-a3b`, `gemma4:31b`,
+  `medgemma:27b`.
+- **Ce que voit le VLM** : dans un seul message, des images séparées et décrites une à une : les 3
+  coupes de l'IRM, puis les 3 mêmes coupes du sCT. 4 affichages du sCT sont comparés : `large`
+  (−1000 à +1000 HU), `cerveau` (0 à 80 HU), `3canaux` (3 fenêtres dans les 3 canaux de l'image)
+  et `cerveau_os` (fenêtre cerveau puis fenêtre os : 9 images). Jamais le vrai CT.
+- **Réponse** : une explication courte (ce qui est correct, chaque défaut avec l'image et la région),
+  puis une note sur 100 avec des repères. 3 consignes : `quality_v1`, `mri_consistency_v1`, `checklist_v1`.
+- **Plan** : phase 1, les 4 affichages sur environ 40 patients de val ; phase 2, les 3 consignes sur
+  l'affichage choisi et les 120 patients de val ; test final, une seule fois, sur les 60 patients de test.
+- **Mesure principale** : la corrélation à anatomie égale (`spearman_intra`) : pour chaque patient,
+  le classement de ses 5 sCT par le VLM suit-il celui de leur MAE ? Plus l'analyse par paires (écart
+  d'au moins 10 HU), la comparaison à un juge qui ne regarde pas l'image (ordre moyen des
+  générateurs), la dose, les résultats par hôpital et sans le centre C, et des intervalles de
+  confiance par bootstrap sur les patients.
 
 ## Où lancer le code
 
@@ -34,32 +59,45 @@ uv run python -c "import torch; print(torch.cuda.is_available())"       # doit a
 
 Ensuite, chaque script se lance avec `uv run python ...`, depuis son dossier. Pour ajouter une
 bibliothèque : `uv add <nom>` sur ton PC (et non `pip install`, qui ne serait pas enregistré),
-puis commiter `pyproject.toml` **et** `uv.lock`. Si `pyproject.toml` a changé sans que `uv.lock`
-suive, lancer `uv lock` sur ton PC avant de commiter : sinon `uv` modifie `uv.lock` sur la
-station et le prochain `git pull` y sera bloqué.
+puis commiter `pyproject.toml` **et** `uv.lock`.
 
-## Ordre des étapes
+## Tout lancer : `run_all.sh`
 
-1. Découper SynthRAD2023 en train / val / test **par patient** (`make_split.py`).
-2. Entraîner le U-Net sur train, régler sur val, en sauvegardant des checkpoints à plusieurs époques (`preprocess.py`, `train.py`).
-3. Prédire les sCT avec chaque checkpoint (`predict.py`) et avec les trois modèles pré-entraînés Li, Fu, Spadea (`pretrained.py`) : on obtient des sCT allant du mauvais au bon.
-4. Calculer les métriques (MAE, PSNR, SSIM) contre le vrai CT et rendre les coupes en PNG (`make_testbench.py`) ; en option, les métriques de dose (`dose.py`).
-5. Faire noter les PNG par les VLM (`benchmark.py`), d'abord sur val pour régler prompt et rendu, puis une seule fois sur test.
-6. Corréler les notes avec les métriques et produire le leaderboard (`analyze.py`).
-
-Une fois le U-Net entraîné, `run_all.sh` enchaîne les étapes 3 à 6 en une commande, sur la station, dans `tmux` :
+Une seule commande fait toute la campagne 2, de l'entraînement des U-Net au test final. Chaque étape
+saute ce qui est déjà fait : après une coupure, on relance la même commande.
 
 ```bash
-MAX_PATIENTS=2 bash run_all.sh val gray   # essai complet rapide sur deux patients de val
-bash run_all.sh val                       # mise au point du juge sur val (styles gray et rgb3)
-bash run_all.sh test gray                 # résultats finaux, avec le style choisi sur val
+cd Synthesis
+bash run_all.sh plan      # ce qui va tourner, ce qui est déjà fait, durée estimée (ne lance rien)
+bash run_all.sh essai     # essai rapide de toute la chaîne, rangé à part (environ 40 min)
+
+tmux new -s campagne2     # le vrai lancement, dans tmux (environ 2 jours)
+bash run_all.sh 2>&1 | tee -a campagne2.log
 ```
 
-Pour comparer toutes les configurations du juge sur val (chaque rendu avec chacun de ses prompts, pour tous les VLM de `pipeline/config.py`), `run_tests.sh` lance toute la campagne et finit par le classement (`results/analysis/configurations_val.csv`) :
+Étapes, dans l'ordre (chacune peut aussi se lancer seule : `bash run_all.sh phase2`, par exemple) :
 
-```bash
-bash run_tests.sh plan    # ce qui va tourner, et la durée estimée
-bash run_tests.sh         # lance tout (reprend où il en était si on le relance)
-```
+| Étape | Ce qu'elle fait | Durée |
+|---|---|---|
+| `sct` | découpage, pré-traitement, 5 U-Net de 100 époques, sCT du U-Net et de Li, Fu, Spadea, banc d'essai val et test | environ 8 h |
+| `dose` | gamma et DVH en photons et protons ; avec `bash run_all.sh`, tourne en arrière-plan sur le processeur | environ 9 h, en parallèle |
+| `phase1` | 4 affichages × `quality_v1` × 6 VLM, patients de la phase 1 ; choisit l'affichage | environ 13 h |
+| `phase2` | 3 consignes × 6 VLM sur l'affichage choisi, 120 patients ; choisit le modèle et la consigne | environ 24 h |
+| `test` | la consigne et l'affichage choisis, les 6 VLM, 60 patients de test, une seule fois | environ 4 h 30 |
+| `analyse` | refait toutes les analyses (avec les doses) | quelques minutes |
 
-Les métriques de dose (gamma, DVH) sont calculées par `sct_generation/dose.py`, à part : elles s'ajoutent à l'analyse sans refaire le benchmark (`DOSE=1 bash run_all.sh ...`, ou `dose.py` puis `analyze.py`).
+Réglages à écrire devant la commande : `MODELS="..."` (limiter les VLM), `AFFICHAGE=cerveau`,
+`CONSIGNE=quality_v1`, `TEST_MODELS=best`, `MAX_PATIENTS=2`, `DOSE=0`, `PULL=1` (détails en tête de
+`run_all.sh`). Les durées sont des estimations : `bash run_all.sh plan` les recalcule avec les temps
+réellement mesurés.
+
+Résultats dans `results/v2/analysis/phase1/`, `phase2/` et `test/` (`leaderboard.csv` d'abord). Seule
+la configuration choisie sur val compte pour le test : la choisir après coup sur le test fausserait
+le résultat.
+
+## Campagne 1
+
+Les scripts de la campagne 1 ont été remplacés ; ses résultats restent dans `results/judgements.csv`
+et `results/analysis/`, et ses rapports dans `report/`. `report/make_example_figure.py` utilise
+l'ancien rendu sur une seule image : il ne marche plus avec le code actuel (le récupérer dans
+l'historique git si besoin).

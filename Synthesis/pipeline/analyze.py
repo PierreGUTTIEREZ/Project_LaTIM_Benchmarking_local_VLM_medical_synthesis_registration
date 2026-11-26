@@ -1,114 +1,111 @@
-"""Analyse : les notes des VLM suivent-elles la vraie qualité des sCT ?
+"""Analyse de la campagne 2 : les VLM classent-ils correctement les sCT corrects d'un même patient ?
 
-Rattache les notes (results/judgements.csv) aux métriques du banc d'essai (testbench.csv)
-grâce à item_id, puis compare, pour chaque couple (modèle, prompt), les notes aux métriques.
+Rattache les jugements (results/v2/judgements.csv) aux métriques du banc d'essai grâce à item_id,
+puis compare, pour chaque configuration (modèle, consigne, affichage), les notes aux métriques.
 
-    uv run python analyze.py --testbench ../sct_generation/work/testbench/val/gray/testbench.csv
+    uv run python analyze.py --testbench <val/large/testbench.csv> <val/cerveau/...> --phase1 \\
+        --outdir ../results/v2/analysis/phase1 --select display
+    uv run python analyze.py --testbench <val/cerveau/testbench.csv> --outdir ../results/v2/analysis/phase2 --select config
+    uv run python analyze.py --testbench <test/cerveau/testbench.csv> --baseline-from <val/cerveau/testbench.csv> \\
+        --outdir ../results/v2/analysis/test
 
-Écrit dans results/analysis/<split>_<style>/ :
+Écrit dans le dossier de sortie :
 
-    leaderboard.csv          une ligne par (modèle, prompt), du meilleur juge au moins bon
-    correlations.csv         Spearman entre la note et chacune des métriques (coupe et volume)
-    filtering.csv            ce que rapporte un filtrage par le juge, comparé à l'oracle et au hasard
-    generators.csv           qualité de chaque générateur de sCT (pour décrire le banc d'essai)
-    scores_and_metrics.csv   chaque note avec les métriques de l'image notée
-    scatter.png              note du VLM en fonction de la métrique de référence, par modèle
+    leaderboard.csv          une ligne par configuration, de la meilleure à la moins bonne (spearman_intra),
+                             plus une ligne « référence » : le juge qui ne regarde pas l'image
+    comparisons.csv          chaque configuration comparée à la meilleure, sur les mêmes patients
+    by_center.csv            spearman_intra par hôpital, et sans le centre C
+    correlations.csv         pour chaque métrique (coupes, volume, dose) : corrélation sur tous les sCT
+                             (spearman_<métrique>) et à anatomie égale (intra_<métrique>)
+    generators.csv           qualité de chaque générateur de sCT
+    scores_and_metrics.csv   chaque jugement (note, explication) avec les métriques du sCT
+    selection.json           le choix fait (--select display ou --select config)
 
-Métriques de dose : si sct_generation/dose.py a tourné sur la même partie du split, son fichier
-work/testbench/<split>/dose_metrics.csv est lu automatiquement et ses colonnes (gamma_photons,
-dose_diff_protons...) sont ajoutées aux métriques analysées. Pas besoin de refaire le benchmark :
-les notes des VLM ne changent pas, il suffit de relancer ce script.
+Pour le test final, --selected <phase2/selection.json> marque la configuration choisie sur val
+(colonne selected_on_val) : c'est son résultat sur test qui compte. Les autres lignes du test ne
+servent qu'à titre indicatif (choisir après coup la meilleure sur test fausserait le résultat).
 
-Lecture des corrélations : le signe est orienté pour que +1 veuille toujours dire « le VLM
-donne les meilleures notes aux meilleurs sCT », 0 « aucun lien » et -1 « l'inverse »
-(pour la MAE, où plus bas = meilleur, on change donc le signe). Un juge qui donne toujours
-la même note obtient 0.
+Colonnes principales du leaderboard (toutes orientées : +1 = le VLM donne les meilleures notes
+aux meilleurs sCT, 0 = au hasard) :
 
-Colonnes du leaderboard (la métrique de référence est TARGET_METRIC dans config.py) :
+    spearman_intra (+ _ci_low, _ci_high)
+        la mesure principale : pour chaque patient, corrélation de rang entre les notes de ses
+        sCT et leur MAE (coupes montrées), puis moyenne sur les patients. Intervalle de
+        confiance à 95 % par bootstrap sur les patients.
+    pair_accuracy (+ _ci_low, _ci_high), n_pairs
+        pour les paires de sCT d'un même patient dont les MAE diffèrent d'au moins
+        PAIR_MIN_DIFF_HU : part des paires où le meilleur sCT a la meilleure note (0,5 = hasard,
+        une égalité de notes compte pour une demi-paire).
+    spearman_global          corrélation sur tous les sCT, patients mélangés
+    auroc                    séparation des sCT sous / au-dessus de ACCEPTABLE_THRESHOLD HU
+    gain_vs_oracle           filtrage : garder la moitié la mieux notée, comparé à l'oracle et au hasard
+    score_std                dispersion des notes (proche de 0 : le VLM met toujours la même note)
 
-    n_images, coverage       images notées sans erreur, et leur part dans le banc d'essai
-    n_errors                 images restées en erreur (une note sans justification compte comme une erreur)
-    n_retried                images notées seulement après un nouvel essai (voir RETRY_STRATEGIES)
-    score_mean, score_std    moyenne et dispersion des notes (dispersion nulle = juge inutile)
-    spearman_<métrique>      corrélation de rang entre note et métrique, sur toutes les images
-    ..._ci_low, ..._ci_high  intervalle de confiance à 95 % (bootstrap sur les patients)
-    pearson_<métrique>       corrélation linéaire
-    spearman_intra           corrélation à anatomie égale : pour chaque coupe d'un patient, on
-                             classe les sCT des différents générateurs, puis on fait la moyenne.
-                             C'est la mesure la plus stricte : elle ne récompense pas un juge qui
-                             réagit seulement au contenu de la coupe (beaucoup d'os, sinus...).
-    auroc                    séparation des sCT acceptables / non acceptables (0,5 = hasard)
-    auroc_80, auroc_120      la même avec d'autres seuils (ACCEPTABLE_THRESHOLDS_SENSITIVITY)
-    latency_s_mean, vram_gb  coût du juge
+La référence « ordre des générateurs » donne à chaque sCT la note du rang moyen de son
+générateur (appris sur --baseline-from, par défaut sur les mêmes données) : elle classe les sCT
+sans regarder l'image. Un VLM utile doit faire mieux qu'elle.
+
+Les métriques de dose (sct_generation/dose.py) sont ajoutées automatiquement si elles existent.
 """
 
 import argparse
+import json
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")  # pas d'écran sur la station : on écrit directement des PNG
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.stats import pearsonr, rankdata, spearmanr
+from scipy.stats import rankdata, spearmanr
 
 import config
 
 IMAGE_METRICS = ["mae_hu_slice", "psnr_db_slice", "ssim_slice", "mae_hu", "psnr_db", "ssim"]
-DOSE_METRICS = ["gamma", "dose_diff", "ptv_d98", "ptv_d2", "body_dmean"]  # voir sct_generation/dose.py
-METRICS = list(IMAGE_METRICS)  # complétée par les colonnes de dose si elles existent (add_dose_metrics)
-METRIC_LABELS = {
-    "mae_hu_slice": "MAE de la coupe (HU)",
-    "psnr_db_slice": "PSNR de la coupe (dB)",
-    "ssim_slice": "SSIM de la coupe",
-    "mae_hu": "MAE du volume (HU)",
-    "psnr_db": "PSNR du volume (dB)",
-    "ssim": "SSIM du volume",
-    **{f"gamma_{m}": f"Taux gamma 2 %/2 mm, {m} (%)" for m in ("photons", "protons")},
-    **{f"dose_diff_{m}": f"Écart de dose moyen, {m} (% de la prescription)" for m in ("photons", "protons")},
-}
-JUDGE_KEY = ["model", "prompt_name"]
+DOSE_METRICS = ["gamma", "dose_diff", "ptv_d98", "ptv_d2", "body_dmean"]
+JUDGE_KEY = ["model", "prompt_name", "display"]
+BASELINE_NAME = "(référence) ordre des générateurs"
 
 
 # --- Lecture des données ------------------------------------------------------------
 
-def load_judgements(path):
-    """Renvoie (notes réussies, notes restées en erreur), sans doublons."""
-    if not path.exists():
-        raise SystemExit(f"{path} introuvable : lancer d'abord benchmark.py.")
-    judgements = pd.read_csv(path, dtype={"error": str, "reason": str, "retry_errors": str})
-    if judgements.empty:
-        raise SystemExit(f"{path} est vide : lancer d'abord benchmark.py.")
-
-    key = JUDGE_KEY + ["item_id"]
-    judgements["error"] = judgements["error"].fillna("")
-    # Une note sans justification ne respecte pas la consigne : on la compte comme un échec
-    # (benchmark.py la retente aussi). C'était surtout le cas de MiniCPM-V.
-    empty = (judgements["error"] == "") & (judgements["reason"].fillna("").str.strip() == "")
-    judgements.loc[empty, "error"] = "ValueError: justification vide"
-    ok = judgements[judgements["error"] == ""].drop_duplicates(key, keep="last")
-
-    # Une image en erreur puis réussie au second essai ne compte pas comme une erreur.
-    failed = judgements[judgements["error"] != ""].drop_duplicates(key, keep="last")
-    failed = failed.merge(ok[key], on=key, how="left", indicator=True)
-    failed = failed[failed["_merge"] == "left_only"].drop(columns="_merge")
-    return ok, failed
+def load_testbench(paths, phase1_only):
+    frames = []
+    for path in paths:
+        path = Path(path)
+        if not path.exists():
+            raise SystemExit(f"{path} introuvable : lancer d'abord make_testbench.py.")
+        frame = pd.read_csv(path)
+        frame, _ = add_dose_metrics(frame, path)
+        frames.append(frame)
+    testbench = pd.concat(frames, ignore_index=True)
+    if phase1_only:
+        testbench = testbench[testbench["phase1"] == 1]
+    return testbench
 
 
 def add_dose_metrics(testbench, testbench_csv):
-    """Ajoute au banc d'essai les métriques de dose de dose.py, s'il a tourné. Renvoie leurs noms."""
+    """Ajoute les métriques de dose de dose.py (work/testbench_v2/<split>/dose_metrics.csv), s'il a tourné."""
     dose_csv = testbench_csv.parent.parent / "dose_metrics.csv"
     if not dose_csv.exists():
         return testbench, []
     dose = pd.read_csv(dose_csv).drop_duplicates(["patient_id", "generator", "modality"], keep="last")
     wide = dose.pivot_table(index=["patient_id", "generator"], columns="modality", values=DOSE_METRICS)
     wide.columns = [f"{metric}_{modality}" for metric, modality in wide.columns]
-    columns = [f"{metric}_{modality}" for modality in sorted(dose["modality"].unique()) for metric in DOSE_METRICS]
-    testbench = testbench.merge(wide.reset_index(), on=["patient_id", "generator"], how="left")
-    n_with_dose = testbench[columns[0]].notna().sum()
-    print(f"Métriques de dose ajoutées depuis {dose_csv.name} : {n_with_dose} / {len(testbench)} images.")
-    return testbench, columns
+    return testbench.merge(wide.reset_index(), on=["patient_id", "generator"], how="left"), list(wide.columns)
+
+
+def load_judgements(path):
+    """Renvoie (jugements réussis, jugements restés en erreur), sans doublons."""
+    if not path.exists():
+        raise SystemExit(f"{path} introuvable : lancer d'abord benchmark.py.")
+    judgements = pd.read_csv(path, dtype={"error": str, "assessment": str, "retry_errors": str})
+    key = ["model", "prompt_name", "item_id"]
+    judgements["error"] = judgements["error"].fillna("")
+    empty = (judgements["error"] == "") & (judgements["assessment"].fillna("").str.strip() == "")
+    judgements.loc[empty, "error"] = "ValueError: explication vide"
+    ok = judgements[judgements["error"] == ""].drop_duplicates(key, keep="last")
+    failed = judgements[judgements["error"] != ""].drop_duplicates(key, keep="last")
+    failed = failed.merge(ok[key], on=key, how="left", indicator=True)
+    failed = failed[failed["_merge"] == "left_only"].drop(columns="_merge")
+    return ok.drop(columns=["display"], errors="ignore"), failed.drop(columns=["display"], errors="ignore")
 
 
 # --- Statistiques -------------------------------------------------------------------
@@ -118,273 +115,308 @@ def oriented(value, metric):
     return -value if metric in config.LOWER_IS_BETTER else value
 
 
-def correlation(scores, values, metric, method=spearmanr):
-    """Corrélation orientée entre les notes et une métrique (Spearman par défaut)."""
+def correlation(scores, values, metric):
+    """Spearman orienté entre les notes et une métrique ; 0 si les notes sont toutes identiques."""
     scores = np.asarray(scores, dtype=float)
     values = np.asarray(values, dtype=float)
     keep = np.isfinite(scores) & np.isfinite(values)
     scores, values = scores[keep], values[keep]
     if len(scores) < 3:
         return np.nan
-    # Des notes toutes identiques ne permettent pas de classer les sCT : aucune information.
     if np.ptp(scores) == 0 or np.ptp(values) == 0:
         return 0.0
-    return oriented(float(method(scores, values)[0]), metric)
+    return oriented(float(spearmanr(scores, values)[0]), metric)
 
 
-def bootstrap_interval(data, metric, rng):
-    """Intervalle de confiance à 95 % de la corrélation de Spearman, par bootstrap sur les patients.
+def per_patient(data, metric):
+    """Par patient : corrélation de ses sCT, et paires nettes bien ordonnées (nombre, total)."""
+    rows = []
+    better_is_lower = metric in config.LOWER_IS_BETTER
+    for patient_id, group in data.groupby("patient_id"):
+        scores = group["score"].to_numpy(dtype=float)
+        values = group[metric].to_numpy(dtype=float)
+        agree, total = 0.0, 0
+        for i in range(len(scores)):
+            for j in range(i + 1, len(scores)):
+                if abs(values[i] - values[j]) < config.PAIR_MIN_DIFF_HU:
+                    continue
+                best, worst = (i, j) if (values[i] < values[j]) == better_is_lower else (j, i)
+                total += 1
+                agree += 1.0 if scores[best] > scores[worst] else 0.5 if scores[best] == scores[worst] else 0.0
+        rows.append({"patient_id": patient_id, "center": group["center"].iloc[0],
+                     "intra": correlation(scores, values, metric) if len(scores) >= 3 else np.nan,
+                     "agree": agree, "pairs": total})
+    return pd.DataFrame(rows)
 
-    On tire des patients et non des images : les images d'un même patient se ressemblent,
-    les traiter comme indépendantes donnerait un intervalle trop étroit.
-    """
+
+def summarize(patients, rng, n=None):
+    """spearman_intra et pair_accuracy, avec intervalles de confiance par bootstrap sur les patients."""
+    n = n or config.BOOTSTRAP_SAMPLES
+    intra = patients["intra"].to_numpy(dtype=float)
+    agree = patients["agree"].to_numpy(dtype=float)
+    pairs = patients["pairs"].to_numpy(dtype=float)
+    result = {"spearman_intra": np.nanmean(intra) if np.isfinite(intra).any() else np.nan,
+              "pair_accuracy": agree.sum() / pairs.sum() if pairs.sum() else np.nan,
+              "n_pairs": int(pairs.sum())}
+    if len(patients) >= 2:
+        draws = rng.integers(0, len(patients), size=(n, len(patients)))
+        with np.errstate(invalid="ignore"):
+            intra_samples = np.nanmean(intra[draws], axis=1)
+            pair_samples = agree[draws].sum(axis=1) / pairs[draws].sum(axis=1)
+        for name, samples in (("spearman_intra", intra_samples), ("pair_accuracy", pair_samples)):
+            low, high = np.nanpercentile(samples, [2.5, 97.5]) if np.isfinite(samples).any() else (np.nan, np.nan)
+            result[f"{name}_ci_low"], result[f"{name}_ci_high"] = low, high
+    return result
+
+
+def bootstrap_global(data, metric, rng):
+    """Intervalle de confiance de la corrélation sur tous les sCT, par bootstrap sur les patients."""
     rows_of = data.groupby("patient_id").indices
     patients = list(rows_of)
-    scores = data["score"].to_numpy(dtype=float)
-    values = data[metric].to_numpy(dtype=float)
-
+    scores, values = data["score"].to_numpy(dtype=float), data[metric].to_numpy(dtype=float)
     samples = []
     for _ in range(config.BOOTSTRAP_SAMPLES):
-        drawn = rng.choice(len(patients), size=len(patients), replace=True)
+        drawn = rng.integers(0, len(patients), size=len(patients))
         rows = np.concatenate([rows_of[patients[i]] for i in drawn])
         samples.append(correlation(scores[rows], values[rows], metric))
-    if np.all(np.isnan(samples)):
+    samples = np.asarray(samples, dtype=float)
+    if not np.isfinite(samples).any():
         return np.nan, np.nan
-    low, high = np.nanpercentile(samples, [2.5, 97.5])
-    return float(low), float(high)
-
-
-def intra_slice_correlation(data, metric):
-    """Spearman moyen à anatomie égale : sCT de générateurs différents, même patient, même coupe."""
-    values = [
-        correlation(group["score"], group[metric], metric)
-        for _, group in data.groupby(["patient_id", "slice_index"])
-        if len(group) >= 3
-    ]
-    return float(np.nanmean(values)) if values else np.nan
-
-
-def is_acceptable(values, threshold=None):
-    values = np.asarray(values, dtype=float)
-    threshold = config.ACCEPTABLE_THRESHOLD if threshold is None else threshold
-    if config.ACCEPTABLE_METRIC in config.LOWER_IS_BETTER:
-        return values < threshold
-    return values > threshold
+    return tuple(np.nanpercentile(samples, [2.5, 97.5]))
 
 
 def auroc(scores, positive):
-    """Aire sous la courbe ROC : probabilité qu'un sCT acceptable ait une meilleure note qu'un autre."""
+    """Probabilité qu'un sCT acceptable ait une meilleure note qu'un sCT non acceptable."""
     scores = np.asarray(scores, dtype=float)
     positive = np.asarray(positive, dtype=bool)
-    n_positive = int(positive.sum())
-    n_negative = len(positive) - n_positive
+    n_positive, n_negative = int(positive.sum()), int((~positive).sum())
     if n_positive == 0 or n_negative == 0:
         return np.nan
-    ranks = rankdata(scores)  # les égalités reçoivent le rang moyen, comme il se doit
+    ranks = rankdata(scores)
     return float((ranks[positive].sum() - n_positive * (n_positive + 1) / 2) / (n_positive * n_negative))
 
 
-def filtering(data, metric):
-    """Ne garder que la part KEEP_FRACTION des images les mieux notées : qu'y gagne-t-on ?
-
-    On compare la métrique moyenne des images gardées à celle d'un filtrage au hasard (qui
-    vaut, en moyenne, celle de toutes les images) et à celle d'un filtrage « oracle » qui
-    garderait les vraies meilleures. gain_vs_oracle = 1 : aussi bien que l'oracle ;
-    0 : pas mieux que le hasard ; négatif : pire que le hasard.
-    """
+def filtering_gain(data, metric):
+    """Garder la part KEEP_FRACTION la mieux notée : 1 = aussi bien que l'oracle, 0 = pas mieux que le hasard."""
     values = data[metric].to_numpy(dtype=float)
     scores = data["score"].to_numpy(dtype=float)
     n_keep = max(1, int(round(config.KEEP_FRACTION * len(values))))
-
-    # On garde toutes les images notées au-dessus de la note seuil. Les images ex aequo sur
-    # le seuil se partagent les places restantes : chacune compte pour une fraction, ce qui
-    # donne exactement la moyenne d'un tirage au hasard entre elles.
     cutoff = np.sort(scores)[::-1][n_keep - 1]
     above, tied = scores > cutoff, scores == cutoff
     weights = above.astype(float)
     weights[tied] = (n_keep - above.sum()) / tied.sum()
     best_first = np.sort(values) if metric in config.LOWER_IS_BETTER else np.sort(values)[::-1]
-
-    random_mean = values.mean()
-    judge_mean = (weights * values).sum() / n_keep
-    oracle_mean = best_first[:n_keep].mean()
+    random_mean, judge_mean, oracle_mean = values.mean(), (weights * values).sum() / n_keep, best_first[:n_keep].mean()
     gain = (random_mean - judge_mean) / (random_mean - oracle_mean) if random_mean != oracle_mean else np.nan
-    return {
-        "n_images": len(values),
-        "n_kept": n_keep,
-        f"{metric}_random": round(random_mean, 3),
-        f"{metric}_judge": round(judge_mean, 3),
-        f"{metric}_oracle": round(oracle_mean, 3),
-        "gain_vs_oracle": round(gain, 3),
-    }
+    return {"gain_vs_oracle": gain, f"{metric}_kept_judge": judge_mean,
+            f"{metric}_kept_random": random_mean, f"{metric}_kept_oracle": oracle_mean}
 
 
 # --- Tableaux -----------------------------------------------------------------------
 
-def judge_tables(merged, failed, n_testbench, rng):
-    """Calcule leaderboard, corrélations et filtrage pour chaque (modèle, prompt)."""
+def judge_row(data, n_testbench, n_errors, rng):
     target = config.TARGET_METRIC
-    leaderboard, correlations, filters = [], [], []
+    patients = per_patient(data, target)
+    low, high = bootstrap_global(data, target, rng)
+    attempts = pd.to_numeric(data.get("attempt", pd.Series(1, index=data.index)), errors="coerce").fillna(1)
+    return {
+        "n_scts": len(data),
+        "n_patients": data["patient_id"].nunique(),
+        "coverage": len(data) / n_testbench if n_testbench else np.nan,
+        "n_errors": n_errors,
+        "n_retried": int((attempts > 1).sum()),
+        "score_mean": data["score"].mean(),
+        "score_std": data["score"].std(ddof=0),
+        **summarize(patients, rng),
+        "spearman_global": correlation(data["score"], data[target], target),
+        "spearman_global_ci_low": low,
+        "spearman_global_ci_high": high,
+        "spearman_intra_volume": per_patient(data, "mae_hu")["intra"].mean(),
+        "auroc": auroc(data["score"], data[config.ACCEPTABLE_METRIC] < config.ACCEPTABLE_THRESHOLD),
+        **filtering_gain(data, target),
+        "latency_s_mean": data["latency_s"].mean() if "latency_s" in data else np.nan,
+        "vram_gb": data["vram_gb"].max() if "vram_gb" in data else np.nan,
+    }, patients
 
-    for (model, prompt_name), data in merged.groupby(JUDGE_KEY, sort=False):
-        judge = {"model": model, "prompt_name": prompt_name}
-        n_errors = len(failed[(failed["model"] == model) & (failed["prompt_name"] == prompt_name)])
-        attempts = pd.to_numeric(data["attempt"], errors="coerce").fillna(1) if "attempt" in data else pd.Series(1)
-        low, high = bootstrap_interval(data, target, rng)
 
-        leaderboard.append({
-            **judge,
-            "n_images": len(data),
-            "coverage": round(len(data) / n_testbench, 3),
-            "n_errors": n_errors,
-            "n_retried": int((attempts > 1).sum()),
-            "score_mean": round(data["score"].mean(), 1),
-            "score_std": round(data["score"].std(ddof=0), 1),
-            f"spearman_{target}": round(correlation(data["score"], data[target], target), 3),
-            f"spearman_{target}_ci_low": round(low, 3),
-            f"spearman_{target}_ci_high": round(high, 3),
-            f"pearson_{target}": round(correlation(data["score"], data[target], target, pearsonr), 3),
-            "spearman_intra": round(intra_slice_correlation(data, target), 3),
-            "auroc": round(auroc(data["score"], is_acceptable(data[config.ACCEPTABLE_METRIC])), 3),
-            **{f"auroc_{t}": round(auroc(data["score"], is_acceptable(data[config.ACCEPTABLE_METRIC], t)), 3)
-               for t in config.ACCEPTABLE_THRESHOLDS_SENSITIVITY},
-            "latency_s_mean": round(data["latency_s"].mean(), 2),
-            "vram_gb": round(data["vram_gb"].max(), 1),
-        })
-        correlations.append({
-            **judge,
-            **{f"spearman_{m}": round(correlation(data["score"], data[m], m), 3) for m in METRICS if m in data},
-        })
-        filters.append({**judge, **filtering(data, target)})
+def baseline_scores(data, reference):
+    """Note de la référence : moins la MAE moyenne du générateur, apprise sur `reference`."""
+    order = reference.drop_duplicates(["patient_id", "generator"]).groupby("generator")[config.TARGET_METRIC].mean()
+    out = data.drop_duplicates(["patient_id", "generator"]).copy()
+    out["score"] = -out["generator"].map(order)
+    return out
 
-    # Un modèle dont toutes les réponses ont échoué apparaît quand même, en bas du classement.
-    judged = set(map(tuple, merged[JUDGE_KEY].drop_duplicates().values))
-    for (model, prompt_name), errors in failed.groupby(JUDGE_KEY, sort=False):
-        if (model, prompt_name) not in judged:
-            leaderboard.append({"model": model, "prompt_name": prompt_name, "n_images": 0,
-                                "coverage": 0.0, "n_errors": len(errors)})
 
-    leaderboard = pd.DataFrame(leaderboard).sort_values(f"spearman_{target}", ascending=False)
-    return leaderboard, pd.DataFrame(correlations), pd.DataFrame(filters)
+def tables(merged, failed, testbench, reference, rng):
+    rows, by_center, correlations, patients_of = [], [], [], {}
+    metrics = [m for m in IMAGE_METRICS if m in merged] + \
+        [c for c in merged.columns if any(c.startswith(d + "_") for d in DOSE_METRICS)]
+
+    judges = list(merged.groupby(JUDGE_KEY, sort=False))
+    baseline = baseline_scores(testbench, reference)
+    judges.append(((BASELINE_NAME, "", ""), baseline))
+
+    for key, data in judges:
+        model, prompt_name, display = key
+        n_testbench = (testbench["display"] == display).sum() if display else baseline.shape[0]
+        n_errors = len(failed[(failed["model"] == model) & (failed["prompt_name"] == prompt_name)
+                              & (failed["display"] == display)]) if display else 0
+        row, patients = judge_row(data, n_testbench, n_errors, rng)
+        if model == BASELINE_NAME:   # ses « notes » sont des MAE moyennes : leur dispersion ne veut rien dire
+            row["score_mean"] = row["score_std"] = np.nan
+        rows.append({"model": model, "prompt_name": prompt_name, "display": display, **row})
+        patients_of[key] = patients
+
+        centers = {"tous": patients, f"sans {config.SEEN_CENTER}": patients[patients["center"] != config.SEEN_CENTER]}
+        centers.update({f"centre {c}": patients[patients["center"] == c] for c in sorted(patients["center"].unique())})
+        by_center.append({"model": model, "prompt_name": prompt_name, "display": display,
+                          **{name: subset["intra"].mean() for name, subset in centers.items()}})
+        correlations.append({"model": model, "prompt_name": prompt_name, "display": display,
+                             **{f"spearman_{m}": correlation(data["score"], data[m], m) for m in metrics},
+                             **{f"intra_{m}": per_patient(data, m)["intra"].mean() for m in metrics}})
+
+    leaderboard = pd.DataFrame(rows).sort_values(config.SELECTION_METRIC, ascending=False, na_position="last")
+    return leaderboard, pd.DataFrame(by_center), pd.DataFrame(correlations), patients_of
+
+
+def comparisons(leaderboard, patients_of, rng):
+    """Chaque configuration contre la meilleure, sur les patients communs (bootstrap apparié)."""
+    eligible = leaderboard[(leaderboard["model"] != BASELINE_NAME) & (leaderboard["coverage"] >= 0.9)]
+    if eligible.empty:
+        return pd.DataFrame()
+    best = tuple(eligible.iloc[0][JUDGE_KEY])
+    best_patients = patients_of[best].set_index("patient_id")["intra"]
+    rows = []
+    for key, patients in patients_of.items():
+        other = patients.set_index("patient_id")["intra"]
+        common = best_patients.index.intersection(other.index)
+        diff = (best_patients[common] - other[common]).to_numpy(dtype=float)
+        diff = diff[np.isfinite(diff)]
+        if key == best or len(diff) < 2:
+            continue
+        draws = rng.integers(0, len(diff), size=(config.BOOTSTRAP_SAMPLES, len(diff)))
+        samples = diff[draws].mean(axis=1)
+        rows.append({"best_model": best[0], "best_prompt": best[1], "best_display": best[2],
+                     "model": key[0], "prompt_name": key[1], "display": key[2], "n_patients": len(diff),
+                     "intra_difference": diff.mean(),
+                     "ci_low": np.percentile(samples, 2.5), "ci_high": np.percentile(samples, 97.5),
+                     "share_of_draws_best_not_better": float((samples <= 0).mean())})
+    return pd.DataFrame(rows).sort_values("intra_difference")
 
 
 def generator_table(testbench):
-    """Qualité de chaque générateur, sur le volume entier (une ligne par sCT, pas par coupe)."""
     volumes = testbench.drop_duplicates(["patient_id", "generator"])
     table = volumes.groupby("generator").agg(
         n_patients=("patient_id", "nunique"),
         mae_hu_mean=("mae_hu", "mean"),
-        mae_hu_median=("mae_hu", "median"),
+        mae_hu_slice_mean=("mae_hu_slice", "mean"),
         psnr_db_mean=("psnr_db", "mean"),
         ssim_mean=("ssim", "mean"),
-        n_maybe_seen=("maybe_seen_in_training", "sum"),
-        **{f"{m}_mean": (m, "mean") for m in METRICS if m not in IMAGE_METRICS},
     )
-    # MAE par centre : utile pour repérer un générateur qui a déjà vu les patients d'un centre.
     by_center = volumes.pivot_table(index="generator", columns="center", values="mae_hu", aggfunc="mean")
-    by_center.columns = [f"mae_hu_center_{center}" for center in by_center.columns]
-    return table.join(by_center).round(3).reset_index()
+    by_center.columns = [f"mae_hu_center_{c}" for c in by_center.columns]
+    # Écart, pour un même patient, entre son meilleur et son moins bon sCT : la difficulté de la tâche.
+    spread = volumes.groupby("patient_id")[config.TARGET_METRIC].agg(lambda v: v.max() - v.min())
+    table = table.join(by_center).reset_index()
+    table.attrs["spread"] = spread
+    return table
 
 
-# --- Figure -------------------------------------------------------------------------
-
-def scatter_plot(merged, leaderboard, path):
-    """Un nuage de points par (modèle, prompt) : note du VLM en fonction de la métrique de référence."""
-    target = config.TARGET_METRIC
-    judges = leaderboard.loc[leaderboard["n_images"] > 0, JUDGE_KEY].values.tolist()  # ordre du leaderboard
-    several_prompts = merged["prompt_name"].nunique() > 1
-
-    columns = min(4, len(judges))
-    lines = int(np.ceil(len(judges) / columns))
-    figure, axes = plt.subplots(lines, columns, figsize=(3.6 * columns, 3.2 * lines),
-                                sharex=True, sharey=True, squeeze=False)
-    rho_column = f"spearman_{target}"
-
-    for ax, (model, prompt_name) in zip(axes.flat, judges):
-        data = merged[(merged["model"] == model) & (merged["prompt_name"] == prompt_name)]
-        rho = leaderboard.loc[(leaderboard["model"] == model) & (leaderboard["prompt_name"] == prompt_name), rho_column].iloc[0]
-        ax.scatter(data[target], data["score"], s=22, color="#2a78d6", alpha=0.75,
-                   edgecolors="white", linewidths=0.6)
-        title = f"{model} · {prompt_name}" if several_prompts else model
-        ax.set_title(f"{title}\nρ orienté = {rho:.2f}", fontsize=9, color="#0b0b0b")
-        ax.set_ylim(-3, 103)
-        ax.grid(color="#e4e3df", linewidth=0.6)
-        ax.set_axisbelow(True)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color("#b5b4ae")
-        ax.tick_params(colors="#52514e", labelsize=8)
-
-    for ax in axes.flat[len(judges):]:
-        ax.set_visible(False)
-    for ax in axes[-1]:
-        ax.set_xlabel(METRIC_LABELS.get(target, target), fontsize=9, color="#52514e")
-    for ax in axes[:, 0]:
-        ax.set_ylabel("Note du VLM (0 à 100)", fontsize=9, color="#52514e")
-
-    figure.tight_layout()
-    figure.savefig(path, dpi=150)
-    plt.close(figure)
+def select(leaderboard, mode):
+    """Choix automatique : le meilleur affichage (phase 1) ou la meilleure configuration (phase 2)."""
+    judges = leaderboard[(leaderboard["model"] != BASELINE_NAME) & (leaderboard["coverage"] >= 0.9)]
+    if judges.empty:
+        raise SystemExit("Aucune configuration assez complète (couverture < 90 %) pour choisir.")
+    metric = config.SELECTION_METRIC
+    if mode == "display":
+        # Affichage dont la moyenne sur les modèles est la meilleure : un choix qui ne dépend pas d'un seul modèle.
+        per_display = judges.groupby("display")[metric].mean().sort_values(ascending=False)
+        return {"display": per_display.index[0], "metric": metric,
+                "by_display": {d: round(float(v), 4) for d, v in per_display.items()}}
+    best = judges.iloc[0]
+    return {"model": best["model"], "prompt": best["prompt_name"], "display": best["display"],
+            "metric": metric, "value": round(float(best[metric]), 4)}
 
 
 # --- Programme principal ------------------------------------------------------------
 
-def default_output_dir(testbench, testbench_csv):
-    splits, styles = testbench["split"].unique(), testbench["render_style"].unique()
-    if len(splits) == 1 and len(styles) == 1:
-        return config.ANALYSIS_DIR / f"{splits[0]}_{styles[0]}"
-    return config.ANALYSIS_DIR / f"{testbench_csv.parent.parent.name}_{testbench_csv.parent.name}"
-
-
 def main():
-    parser = argparse.ArgumentParser(description="Corrélations entre notes des VLM et métriques : leaderboard.")
-    parser.add_argument("--testbench", required=True, help="testbench.csv produit par make_testbench.py")
+    parser = argparse.ArgumentParser(description="Analyse de la campagne 2 : leaderboard des configurations.")
+    parser.add_argument("--testbench", nargs="+", required=True, help="un ou plusieurs testbench.csv")
     parser.add_argument("--judgements", default=config.DEFAULT_RESULTS_CSV, help="CSV produit par benchmark.py")
-    parser.add_argument("--outdir", help="dossier de sortie (par défaut : results/analysis/<split>_<style>)")
+    parser.add_argument("--phase1", action="store_true", help="seulement les patients de la phase 1")
+    parser.add_argument("--baseline-from", nargs="+", help="banc(s) d'essai où apprendre l'ordre des générateurs")
+    parser.add_argument("--models", nargs="+", help="ne garder que ces modèles")
+    parser.add_argument("--prompts", nargs="+", help="ne garder que ces consignes")
+    parser.add_argument("--select", choices=["display", "config"], help="écrire le choix dans selection.json")
+    parser.add_argument("--selected", help="selection.json de la phase 2 : marquer la configuration choisie sur val")
+    parser.add_argument("--outdir", required=True, help="dossier de sortie")
     args = parser.parse_args()
 
-    testbench_csv = Path(args.testbench)
-    if not testbench_csv.exists():
-        raise SystemExit(f"{testbench_csv} introuvable : lancer d'abord make_testbench.py.")
-    testbench = pd.read_csv(testbench_csv)
-    testbench, dose_columns = add_dose_metrics(testbench, testbench_csv)
-    METRICS.extend(dose_columns)
+    testbench = load_testbench(args.testbench, args.phase1)
+    reference = load_testbench(args.baseline_from, False) if args.baseline_from else testbench
     ok, failed = load_judgements(Path(args.judgements))
+    if args.models:
+        ok, failed = ok[ok["model"].isin(args.models)], failed[failed["model"].isin(args.models)]
+    if args.prompts:
+        ok, failed = ok[ok["prompt_name"].isin(args.prompts)], failed[failed["prompt_name"].isin(args.prompts)]
 
-    # Seules les notes des images de CE banc d'essai sont gardées (pas celles d'un autre split
-    # ou d'un autre style de rendu, qui sont dans le même judgements.csv).
     merged = ok.merge(testbench, on="item_id", how="inner")
-    failed = failed[failed["item_id"].isin(testbench["item_id"])]
+    failed = failed.merge(testbench[["item_id", "display"]], on="item_id", how="inner")
     if merged.empty:
-        raise SystemExit("Aucune note ne correspond à ce banc d'essai : vérifier --testbench et --judgements.")
+        raise SystemExit("Aucun jugement ne correspond à ce banc d'essai : vérifier --testbench et --judgements.")
 
-    output_dir = Path(args.outdir) if args.outdir else default_output_dir(testbench, testbench_csv)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    acceptable = is_acceptable(testbench[config.ACCEPTABLE_METRIC])
-    print(f"{len(merged)} notes rattachées à {len(testbench)} images ({testbench['patient_id'].nunique()} patients).")
-    print(f"sCT acceptables ({config.ACCEPTABLE_METRIC} {'<' if config.ACCEPTABLE_METRIC in config.LOWER_IS_BETTER else '>'} "
-          f"{config.ACCEPTABLE_THRESHOLD}) : {acceptable.sum()} / {len(testbench)} images.")
-    if acceptable.all() or not acceptable.any():
-        print("  Attention : une seule classe, l'AUROC n'est pas calculable (ajuster ACCEPTABLE_THRESHOLD).")
-
+    output = Path(args.outdir)
+    output.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(config.SEED)
-    leaderboard, correlations, filters = judge_tables(merged, failed, len(testbench), rng)
 
-    leaderboard.to_csv(output_dir / "leaderboard.csv", index=False)
-    correlations.to_csv(output_dir / "correlations.csv", index=False)
-    filters.to_csv(output_dir / "filtering.csv", index=False)
-    generator_table(testbench).to_csv(output_dir / "generators.csv", index=False)
-    merged.to_csv(output_dir / "scores_and_metrics.csv", index=False)
-    scatter_plot(merged, leaderboard, output_dir / "scatter.png")
+    print(f"{len(merged)} jugements rattachés à {testbench['item_id'].nunique()} sCT "
+          f"({testbench['patient_id'].nunique()} patients, affichages : {', '.join(sorted(testbench['display'].unique()))}).")
+    generators = generator_table(testbench)
+    spread = generators.attrs["spread"]
+    print(f"Écart de MAE entre le meilleur et le moins bon sCT d'un patient : médiane {spread.median():.0f} HU "
+          f"({spread.min():.0f} à {spread.max():.0f}).")
 
-    target = config.TARGET_METRIC
-    shown = ["model", "prompt_name", "n_images", f"spearman_{target}", f"spearman_{target}_ci_low",
-             f"spearman_{target}_ci_high", "spearman_intra", "auroc", "latency_s_mean", "vram_gb"]
-    print(f"\nLeaderboard (métrique de référence : {target}, corrélations orientées) :")
-    print(leaderboard[shown].to_string(index=False))
-    print(f"\nRésultats dans {output_dir}")
+    leaderboard, by_center, correlations, patients_of = tables(merged, failed, testbench, reference, rng)
+    chosen = None
+    if args.selected:
+        with open(args.selected, encoding="utf-8") as f:
+            chosen = json.load(f)
+        leaderboard.insert(0, "selected_on_val", (
+            (leaderboard["model"] == chosen["model"]) & (leaderboard["prompt_name"] == chosen["prompt"])
+            & (leaderboard["display"] == chosen["display"])).astype(int))
+    leaderboard.round(4).to_csv(output / "leaderboard.csv", index=False)
+    comparisons(leaderboard, patients_of, rng).round(4).to_csv(output / "comparisons.csv", index=False)
+    by_center.round(4).to_csv(output / "by_center.csv", index=False)
+    correlations.round(4).to_csv(output / "correlations.csv", index=False)
+    generators.round(3).to_csv(output / "generators.csv", index=False)
+    merged.to_csv(output / "scores_and_metrics.csv", index=False)
+
+    shown = ["model", "prompt_name", "display", "n_scts", "coverage", "spearman_intra", "spearman_intra_ci_low",
+             "spearman_intra_ci_high", "pair_accuracy", "spearman_global", "score_std", "latency_s_mean"]
+    print(f"\nLeaderboard (mesure principale : {config.SELECTION_METRIC}, corrélations orientées) :")
+    print(leaderboard[shown].round(3).to_string(index=False))
+
+    if chosen:
+        row = leaderboard[leaderboard["selected_on_val"] == 1]
+        baseline = leaderboard[leaderboard["model"] == BASELINE_NAME].iloc[0]
+        if row.empty:
+            print(f"\nLa configuration choisie sur val ({chosen}) n'a pas été jugée ici.")
+        else:
+            row = row.iloc[0]
+            print(f"\nConfiguration choisie sur val : {row['model']}, consigne {row['prompt_name']}, affichage {row['display']}")
+            print(f"  spearman_intra {row['spearman_intra']:.3f} [{row['spearman_intra_ci_low']:.3f} ; "
+                  f"{row['spearman_intra_ci_high']:.3f}]   pair_accuracy {row['pair_accuracy']:.3f}   "
+                  f"({row['n_patients']} patients)")
+            print(f"  référence sans image : spearman_intra {baseline['spearman_intra']:.3f}, "
+                  f"pair_accuracy {baseline['pair_accuracy']:.3f}")
+
+    if args.select:
+        choice = select(leaderboard, args.select)
+        with open(output / "selection.json", "w", encoding="utf-8") as f:
+            json.dump(choice, f, ensure_ascii=False, indent=2)
+        print(f"\nChoix ({args.select}) : {choice}")
+    print(f"\nRésultats dans {output}")
 
 
 if __name__ == "__main__":

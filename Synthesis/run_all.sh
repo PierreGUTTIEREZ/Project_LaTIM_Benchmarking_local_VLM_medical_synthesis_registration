@@ -4,25 +4,25 @@
 #   bash run_all.sh plan      ce qui va tourner, ce qui est déjà fait, durée estimée (ne lance rien)
 #   bash run_all.sh essai     essai rapide de toute la chaîne (2 époques, 2 patients par partie, 1 VLM),
 #                             rangé à part : à faire avant le vrai lancement (environ 40 min)
-#   bash run_all.sh           toute la campagne (environ 2 jours) ; relancer la même commande reprend
+#   bash run_all.sh           toute la campagne (environ 3 jours) ; relancer la même commande reprend
 #                             là où on s'était arrêté, rien n'est refait
 #
 # Une seule étape (celles d'avant doivent être faites) :
 #   bash run_all.sh sct       découpage, pré-traitement, 5 U-Net, sCT (U-Net 50 et 100 époques, Li, Fu,
 #                             Spadea), banc d'essai val et test dans les 4 affichages
 #   bash run_all.sh dose      métriques de dose (gamma, DVH), val puis test, au premier plan
-#   bash run_all.sh phase1    4 affichages × 1 consigne × 6 VLM, patients de la phase 1 (environ 40)
+#   bash run_all.sh phase1    4 affichages × 1 consigne × 9 VLM, patients de la phase 1 (environ 40)
 #                             -> choisit l'affichage (results/v2/analysis/phase1/selection.json)
-#   bash run_all.sh phase2    3 consignes × 6 VLM sur l'affichage choisi, 120 patients de val
+#   bash run_all.sh phase2    3 consignes × 9 VLM sur l'affichage choisi, 120 patients de val
 #                             -> choisit le modèle et la consigne (analysis/phase2/selection.json)
 #   bash run_all.sh test      la consigne et l'affichage choisis, 60 patients de test, une seule fois
 #   bash run_all.sh analyse   refait toutes les analyses (par ex. quand les doses sont finies)
 #
 # Réglages facultatifs, à écrire devant la commande :
-#   MODELS="qwen3-vl:30b gemma4:31b"   limiter les VLM (défaut : MODELS de pipeline/config.py)
+#   MODELS="qwen3.6:35b-a3b gemma4:31b"   limiter les VLM (défaut : MODELS de pipeline/config.py)
 #   AFFICHAGE=cerveau                  imposer l'affichage de la phase 2 et du test
 #   CONSIGNE=quality_v1                imposer la consigne du test
-#   TEST_MODELS=best                   tester seulement le modèle choisi (défaut : all, les 6 modèles
+#   TEST_MODELS=best                   tester seulement le modèle choisi (défaut : all, tous les modèles
 #                                      avec la consigne choisie ; c'est la configuration choisie qui compte)
 #   MAX_PATIENTS=2                     limiter le nombre de patients par partie
 #   DOSE=0                             ne pas calculer les doses (défaut : 1). Avec « bash run_all.sh »,
@@ -49,7 +49,7 @@ if [[ "$MODE" == "essai" ]]; then
     # le pré-traitement et les sCT de Li, Fu et Spadea, eux, sont partagés avec la vraie campagne.
     export EPOCHS=${EPOCHS:-2} UNET_RUN=unet_essai TESTBENCH_NAME=testbench_essai RESULTS_NAME=v2_essai
     MAX_PATIENTS=${MAX_PATIENTS:-2}
-    MODELS=${MODELS:-qwen3-vl:30b}
+    MODELS=${MODELS:-qwen3.6:35b-a3b}
 fi
 
 SYNTHESIS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

@@ -17,9 +17,8 @@ sCT **corrects** d'un même patient, le VLM sait-il dire lequel est le meilleur 
 - **sCT** : 5 par patient, tous corrects. Notre U-Net à 50 et 100 époques, entraîné en validation
   croisée à 5 groupes (chaque patient est prédit par un U-Net qui ne l'a jamais vu), et les trois
   modèles publiés Li, Fu et Spadea. Les 180 patients du cerveau de SynthRAD2023.
-- **VLM** : seulement des modèles locaux de 27 à 36 milliards de paramètres, tels quels (aucun
-  réentraînement) : `qwen3.8:27b`, `qwen3-vl:32b`, `qwen3-vl:30b`, `qwen3.6:35b-a3b`, `gemma4:31b`,
-  `medgemma:27b`.
+- **VLM** : 9 modèles locaux de 27 à 36 milliards de paramètres, tels quels (aucun
+  réentraînement) : `qwen3.8:27b`, `qwen3.6:35b-a3b`, `gemma4:31b`, `medgemma:27b`, `qwen3-vl:32b`, `qwen3-vl:30b`, MiniCPM-V 4.7 (`openbmb/minicpm-v4.7:35b-a3b-q4_K_M`), Nemotron 3 Nano Omni (`nemotron3:33b`) et Muse Glimmer 30B (`hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M`). Les 5 derniers sont à télécharger (voir `pipeline/README.md`).
 - **Ce que voit le VLM** : dans un seul message, des images séparées et décrites une à une : les 3
   coupes de l'IRM, puis les 3 mêmes coupes du sCT. 4 affichages du sCT sont comparés : `large`
   (−1000 à +1000 HU), `cerveau` (0 à 80 HU), `3canaux` (3 fenêtres dans les 3 canaux de l'image)
@@ -71,7 +70,7 @@ cd Synthesis
 bash run_all.sh plan      # ce qui va tourner, ce qui est déjà fait, durée estimée (ne lance rien)
 bash run_all.sh essai     # essai rapide de toute la chaîne, rangé à part (environ 40 min)
 
-tmux new -s campagne2     # le vrai lancement, dans tmux (environ 2 jours)
+tmux new -s campagne2     # le vrai lancement, dans tmux (environ 3 jours)
 bash run_all.sh 2>&1 | tee -a campagne2.log
 ```
 
@@ -81,9 +80,9 @@ bash run_all.sh 2>&1 | tee -a campagne2.log
 |---|---|---|
 | `sct` | découpage, pré-traitement, 5 U-Net de 100 époques, sCT du U-Net et de Li, Fu, Spadea, banc d'essai val et test | environ 8 h |
 | `dose` | gamma et DVH en photons et protons ; avec `bash run_all.sh`, tourne en arrière-plan sur le processeur | environ 9 h, en parallèle |
-| `phase1` | 4 affichages × `quality_v1` × 6 VLM, patients de la phase 1 ; choisit l'affichage | environ 13 h |
-| `phase2` | 3 consignes × 6 VLM sur l'affichage choisi, 120 patients ; choisit le modèle et la consigne | environ 24 h |
-| `test` | la consigne et l'affichage choisis, les 6 VLM, 60 patients de test, une seule fois | environ 4 h 30 |
+| `phase1` | 4 affichages × `quality_v1` × 9 VLM, patients de la phase 1 ; choisit l'affichage | environ 18 h |
+| `phase2` | 3 consignes × 9 VLM sur l'affichage choisi, 120 patients ; choisit le modèle et la consigne | environ 35 h |
+| `test` | la consigne et l'affichage choisis, les 9 VLM, 60 patients de test, une seule fois | environ 6 h 30 |
 | `analyse` | refait toutes les analyses (avec les doses) | quelques minutes |
 
 Réglages à écrire devant la commande : `MODELS="..."` (limiter les VLM), `AFFICHAGE=cerveau`,

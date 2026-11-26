@@ -16,8 +16,8 @@ depuis ce dossier (`cd Synthesis/pipeline`), après un `uv sync`.
 
 ## Modèles
 
-Seulement des modèles locaux de 27 à 36 milliards de paramètres, déjà installés sur latim5090 et
-capables de lire plusieurs images, utilisés tels quels :
+Seulement des modèles locaux de 27 à 36 milliards de paramètres, capables de lire plusieurs
+images, utilisés tels quels :
 
 | Modèle | Remarque |
 |---|---|
@@ -27,6 +27,23 @@ capables de lire plusieurs images, utilisés tels quels :
 | `qwen3.6:35b-a3b` | Qwen 3.6 MoE, 36 milliards |
 | `gemma4:31b` | Gemma 4 (Google) |
 | `medgemma:27b` | MedGemma 27B (Google, médical) |
+| `openbmb/minicpm-v4.7:35b-a3b-q4_K_M` | MiniCPM-V 4.7 MoE (OpenBMB), 3 milliards actifs |
+| `nemotron3:33b` | Nemotron 3 Nano Omni MoE (NVIDIA), 3 milliards actifs |
+| `hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M` | Muse Glimmer 30B dense (Meta, GGUF officiel) |
+
+`qwen3-vl:32b`, `qwen3-vl:30b` et les trois derniers n'étaient pas dans le cache partagé le
+26/11/2026 : les télécharger avant le lancement (environ 100 Go, vérifier `df -h /` d'abord), puis
+vérifier qu'Ollama leur voit la capacité « vision » :
+
+```bash
+for m in qwen3-vl:32b qwen3-vl:30b openbmb/minicpm-v4.7:35b-a3b-q4_K_M nemotron3:33b hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M; do
+    uv run python vlm_manager.py pull "$m"
+done
+uv run python vlm_manager.py info
+```
+
+Un modèle sans « vision » est sauté par le benchmark avec un message (pour Muse Glimmer, une autre
+version existe : `odytrice/muse:30b`).
 
 Les modèles de 4 à 13 milliards de la campagne 1 sont retirés, ainsi que les copies modifiées par
 d'autres groupes (noms en `-5090` ou `odytrice/...`).

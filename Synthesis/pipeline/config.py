@@ -27,17 +27,23 @@ REQUEST_TIMEOUT_S = 900
 
 # --- Modèles à évaluer ------------------------------------------------------
 
-# Seulement des modèles de 27 à 36 milliards de paramètres, tous déjà installés sur latim5090
-# (cache Ollama partagé), tous capables de lire plusieurs images. Les modèles de 4 à 13
-# milliards de la campagne 1 ne distinguaient pas les sCT entre eux : on ne les garde plus.
-# Les copies modifiées par d'autres groupes (noms en -5090 ou odytrice/...) sont laissées de côté.
+# Seulement des modèles de 27 à 36 milliards de paramètres, capables de lire plusieurs images.
+# Les modèles de 4 à 13 milliards de la campagne 1 ne distinguaient pas les sCT entre eux : on ne
+# les garde plus. Les copies modifiées par d'autres groupes (noms en -5090 ou odytrice/...) sont
+# laissées de côté. Ceux marqués « à télécharger » n'étaient pas dans le cache partagé le
+# 26/11/2026 : les télécharger avant (vlm_manager.py pull, ou PULL=1 devant run_all.sh) et
+# vérifier avec « vlm_manager.py info » qu'Ollama leur voit la capacité « vision » (sinon le
+# benchmark les saute).
 MODELS = [
     "qwen3.8:27b",       # Qwen 3.8, 27,3 milliards : le meilleur juge de la campagne 1 (référence)
-    "qwen3-vl:32b",      # Qwen3-VL dense, 33,4 milliards
-    "qwen3-vl:30b",      # Qwen3-VL MoE, 31,1 milliards (environ 3 actifs) : rapide
     "qwen3.6:35b-a3b",   # Qwen 3.6 MoE, 36 milliards (environ 3 actifs)
     "gemma4:31b",        # Gemma 4, 31,3 milliards (Google)
     "medgemma:27b",      # MedGemma 27B (Google, médical, version 1)
+    "qwen3-vl:32b",      # Qwen3-VL dense, 33,4 milliards (à télécharger)
+    "qwen3-vl:30b",      # Qwen3-VL MoE, 31,1 milliards, environ 3 actifs (à télécharger)
+    "openbmb/minicpm-v4.7:35b-a3b-q4_K_M",           # MiniCPM-V 4.7 MoE, 35 milliards, 3 actifs (OpenBMB, à télécharger)
+    "nemotron3:33b",                                  # Nemotron 3 Nano Omni MoE, 30 milliards, 3 actifs (NVIDIA, à télécharger)
+    "hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M", # Muse Glimmer 30B dense (Meta, GGUF officiel, à télécharger)
 ]
 
 # --- Reproductibilité -------------------------------------------------------

@@ -35,6 +35,9 @@ PRIOR_S = {
     "qwen3.6:35b-a3b": 6,
     "gemma4:31b": 15,
     "medgemma:27b": 5,
+    "openbmb/minicpm-v4.7:35b-a3b-q4_K_M": 5,
+    "nemotron3:33b": 6,
+    "hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M": 14,
 }
 UNKNOWN_MODEL_S = 12
 EXTRA_IMAGES_FACTOR = 0.07   # +7 % par image au-delà de 6 (cerveau_os : 9 images, +21 %)

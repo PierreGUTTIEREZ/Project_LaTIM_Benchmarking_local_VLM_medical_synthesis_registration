@@ -1,0 +1,13 @@
+{
+  "seed": 32,
+  "threads": 4,
+  "splits": {"pilot": [1, 2], "train": [3, 4, 5, 6], "validation": [7], "test": [8, 9, 10]},
+  "models": ["medgemma:latest", "medgemma:27b", "gemma4:latest", "qwen3.8:27b", "tencent/WeVisOne-VL-4B"],
+  "ollama": {"temperature": 0, "seed": 32, "num_ctx": 8192, "num_predict": 384, "think": false},
+  "render": {"window_hu": [-1000, 200], "panel_px": 320, "fractions": [0.3, 0.5, 0.7]},
+  "repeats": 3,
+  "alignment_good_mm": 2.0,
+  "alignment_bad_mm": 5.0,
+  "bootstrap_patients": 2000,
+  "downstream": {"judge": "medgemma:latest", "per_patient": 2, "steps": 400, "shape_zyx": [64, 96, 96], "seeds": [32, 33, 34], "learning_rate": 0.001, "smooth_weight": 0.01}
+}

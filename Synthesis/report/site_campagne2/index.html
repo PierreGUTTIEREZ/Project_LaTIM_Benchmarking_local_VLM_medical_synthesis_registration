@@ -1,0 +1,1709 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VLM juges d’images médicales</title>
+<meta name="claude:search" content="Rapport final interactif d’un projet qui teste si des modèles vision-langage locaux peuvent juger des scanners synthétiques et des recalages pulmonaires. On y lit la conclusion, les résultats des deux volets, et on explore chaque réponse des modèles avec ses images. Page en onglets, graphiques en barres, galeries de coupes de scanner. Aussi : benchmark, rapport de recette, explorateur.">
+<link rel="artifact-thumbnail" href="thumb.png">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE work : rapport final pour un laboratoire d'imagerie médicale
+   IDEA une console de lecture radiologique : les images sur fond noir, le compte rendu du VLM à côté, la vérité en regard
+   PICTURE l'explorateur lui-même : un patient, ses 5 sCT, ce que chaque VLM en dit, la vraie erreur
+   COLOUR fond blanc, encre graphite, puits d'images noirs ; orange = ce que dit le VLM, bleu = la vérité
+   TYPE Geist 600 pour les titres, Geist pour le texte
+   LAYOUT titre et constat en tête, l'explorateur tout de suite dessous ; sur téléphone, tout s'empile */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1114);--ink:light-dark(#14171b,#e8eaed);--mute:light-dark(#5b626b,#9aa2ab);--line:light-dark(#e3e5e9,#272b31);--soft:light-dark(#f4f5f7,#171a1f);--well:#08090b;--vlm:light-dark(#c9430c,#ff8a3d);--vlmsoft:light-dark(#fff0e6,#3a2314);--tru:light-dark(#1857c4,#72a9ff);--trusoft:light-dark(#eaf0fc,#14233b);--fed:light-dark(#8b939d,#6d7580)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3,h4{font-weight:600;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.6vw,52px)}
+h2{font-size:clamp(26px,3vw,36px);margin-bottom:10px}
+h3{font-size:20px;letter-spacing:-.01em;line-height:1.25}
+p{margin:0 0 12px}
+a{color:var(--tru)}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.v{color:var(--vlm)}.t{color:var(--tru)}
+button{font:inherit;color:inherit}
+/* tête */
+.top{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end}
+.kick{font-size:15px;color:var(--mute);margin-bottom:14px}
+.lede{font-size:19px;line-height:1.5;margin:18px 0 0;max-width:62ch}
+.lede b{font-weight:600}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.figs div{background:var(--bg);padding:14px 16px}
+.figs b{display:block;font-size:30px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.figs span{font-size:14px;color:var(--mute)}
+nav.toc{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:26px;padding-top:14px;border-top:1px solid var(--line);font-size:15px}
+nav.toc a{color:var(--ink);text-decoration:none;font-weight:500}
+nav.toc a:hover{color:var(--vlm)}
+/* conclusion et recalage */
+.answer{border-left:5px solid var(--vlm);padding:6px 0 6px 22px;max-width:980px}
+.ans{font-size:clamp(22px,2.4vw,30px);line-height:1.35;font-weight:600;letter-spacing:-.01em;margin:0 0 14px}
+.ans2{font-size:18px;line-height:1.55;max-width:75ch;margin:0}
+.vcards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:16px}
+.vcard{border:1px solid var(--line);border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:12px}
+.vcard h3{font-size:21px}
+.vstat{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:baseline;border-top:1px solid var(--line);padding-top:10px}
+.vstat b{font-size:30px;font-weight:600;letter-spacing:-.02em;color:var(--vlm);min-width:4.2em}
+.vstat span{font-size:15px;color:var(--mute)}
+.vbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.vbtns button,.nexttab button{border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:999px;padding:9px 16px;font-size:14.5px;cursor:pointer}
+.vbtns button.ghost{background:none;color:var(--ink)}
+.lessons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 30px;margin-top:16px}
+.lesson,.finding{display:grid;grid-template-columns:40px minmax(0,1fr);gap:14px;align-items:start}
+.lesson h3,.finding h3{margin-bottom:6px}
+.lesson p{font-size:15.5px;margin:0}
+.fnum{width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:600;font-size:15px}
+.finding{padding:26px 0;border-top:1px solid var(--line)}
+.finding:first-of-type{border-top:0}
+.finding p{max-width:80ch}
+.qcard{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:var(--bg)}
+.qcard h3{margin-bottom:8px}
+.rfig{margin:16px 0 0}
+.rfig img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#fff}
+.rfig figcaption{font-size:13px;color:var(--mute);margin-top:6px}
+.reco li{margin-bottom:12px}
+table.livr td:first-child{white-space:nowrap;width:1%}
+button.lnk{border:0;background:none;color:var(--tru);font-weight:600;font-size:15px;cursor:pointer;padding:0;text-align:left}
+.stackchart{margin-top:14px;display:grid;gap:8px}
+.sbar{display:grid;grid-template-columns:minmax(130px,200px) minmax(0,1fr);gap:12px;align-items:center;font-size:14.5px}
+.sbar .nm small{display:block;font-size:12px;color:var(--mute)}
+.strack{display:flex;height:26px;border-radius:6px;overflow:hidden;background:var(--soft)}
+.strack span{display:grid;place-items:center;font-size:12.5px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums;min-width:0;overflow:hidden}
+.strack .g{background:var(--tru)}.strack .e{background:var(--fed)}.strack .i{background:var(--vlm)}
+.slegend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.slegend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+@media(max-width:760px){.vcards,.lessons{grid-template-columns:minmax(0,1fr)}.sbar{grid-template-columns:minmax(0,1fr)}.vstat{grid-template-columns:minmax(0,1fr);gap:2px}}
+/* recette */
+.inp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,3vw,40px);margin-top:16px;align-items:start}
+.inwell{background:var(--well);border-radius:14px;padding:12px}
+.inlab{font-size:13px;color:#c7ccd3;margin:0 0 6px}
+.wins{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:12px}
+.wins figure,.pairx figure{margin:0}
+.wins .tile{border-radius:10px}
+.wins figcaption,.pairx figcaption{font-size:13.5px;color:var(--mute);margin-top:6px;line-height:1.45}
+.wins figcaption b,.pairx figcaption b{display:block;color:var(--ink);font-size:15px}
+.pairx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:14px}
+.pairx .trip{background:var(--well);padding:6px;border-radius:10px}
+.pairx q{display:block;font-style:italic;margin-top:4px;quotes:"«\00a0" "\00a0»"}
+.pist{background:var(--vlmsoft);border-left:4px solid var(--vlm);border-radius:6px;padding:12px 14px;margin-top:12px}
+.qa{display:grid;gap:0;margin-top:14px;border-top:1px solid var(--line)}
+.qrow{display:grid;grid-template-columns:300px minmax(0,1fr) 100px;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);align-items:baseline;font-size:15px}
+.qq2{font-weight:600}
+table.livr2 td:first-child{white-space:nowrap}
+@media(max-width:900px){.inp,.pairx{grid-template-columns:minmax(0,1fr)}.wins{grid-template-columns:repeat(2,minmax(0,1fr))}.qrow{grid-template-columns:minmax(0,1fr)}.qrow .lnk{justify-self:start}}
+@media(min-width:901px){.qrow .lnk{justify-self:end}}
+/* onglets */
+.hero{padding-bottom:22px}
+.hero h1{max-width:26ch}
+h2.big{font-size:clamp(30px,3.6vw,44px)}
+.tabs{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.tabs-in{max-width:1240px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tabs-in::-webkit-scrollbar{display:none}
+.tabs button{flex:none;border:0;background:none;padding:14px 12px 12px;font-size:15px;font-weight:500;color:var(--mute);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--vlm)}
+.tab{display:none}.tab.on{display:block}
+.bar{top:50px}
+.nexttab{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.nexttab button.ghost{background:none;color:var(--ink)}
+/* explorateur */
+#explorer{padding-top:8px}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding-block:10px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+.grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.grp[hidden]{display:none}
+.grp>label,.grp>span.l{font-size:13px;color:var(--mute);margin-right:2px}
+.pill{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;font-size:14px;cursor:pointer;line-height:1.2;min-height:34px}
+.pill:hover{border-color:var(--mute)}
+.pill[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pill:disabled{opacity:.35;cursor:not-allowed}
+.pill.sq{border-radius:8px;padding:6px 10px}
+select{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:36px;max-width:100%}
+.pane{padding-block:22px 40px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.phead{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start;margin-bottom:22px}
+.phead h3{font-size:24px;margin-bottom:6px}
+.verdict{font-size:19px;line-height:1.45;margin:10px 0 8px}
+.verdict b{color:var(--vlm);font-weight:600}
+.bump{position:relative;height:230px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.bump svg{position:absolute;inset:0;width:100%;height:100%}
+.bump text{font-size:13px;fill:var(--ink);font-variant-numeric:tabular-nums}
+.bump .h{font-size:12px;fill:var(--mute)}
+/* images */
+.ref{background:var(--well);color:#e8eaed;border-radius:14px;padding:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.ref h4{font-size:14px;font-weight:500;color:#c7ccd3;margin:0 0 8px;letter-spacing:0}
+.ref h4 i{font-style:normal;color:#8d949d}
+.trip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.tile{display:block;width:100%;aspect-ratio:1;border:0;border-radius:6px;background-color:#000;background-size:300% 700%;background-repeat:no-repeat;cursor:zoom-in;position:relative;padding:0;outline:2px solid transparent;outline-offset:1px;transition:outline-color .12s}
+.tile:hover{outline-color:#6f7780}
+.tile.hl{outline:3px solid var(--vlm);outline-offset:1px}
+.tile .n{position:absolute;left:5px;top:4px;font-size:12px;color:#fff;background:rgba(0,0,0,.55);border-radius:4px;padding:0 5px;line-height:18px}
+.tile.noimg{background-image:none!important;border:1px dashed #555}
+.tile.noimg::after{content:"image absente";position:absolute;inset:0;display:grid;place-items:center;font-size:12px;color:#888}
+.srow{display:grid;grid-template-columns:190px minmax(0,.95fr) minmax(0,1.25fr);gap:20px;padding:18px 0;border-top:1px solid var(--line);align-items:start;scroll-margin-top:90px}
+.srow.flash{animation:flash 1.6s ease}
+@keyframes flash{0%{background:var(--vlmsoft)}100%{background:transparent}}
+.srow h4{font-size:18px;margin-bottom:2px}
+.fam{font-size:13px;color:var(--mute)}
+.nums{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.nums div{border-radius:10px;padding:8px 10px}
+.nums .tb{background:var(--trusoft)}.nums .vb{background:var(--vlmsoft)}
+.nums b{display:block;font-size:26px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.nums .tb b{color:var(--tru)}.nums .vb b{color:var(--vlm)}
+.nums small{display:block;font-size:12px;color:var(--mute);line-height:1.3;margin-top:2px}
+.tiles{background:var(--well);border-radius:12px;padding:8px;display:grid;gap:6px}
+.tiles .vl{font-size:12px;color:#9aa1aa;margin:2px 2px 0}
+.say{font-size:15.5px;line-height:1.6}
+.say .who{font-size:13px;color:var(--mute);margin-bottom:4px}
+mark.cite{background:var(--vlmsoft);color:inherit;border-bottom:2px solid var(--vlm);padding:0 2px;border-radius:2px;cursor:pointer}
+mark.cite:hover{background:color-mix(in srgb,var(--vlm) 25%,transparent)}
+.mfocus{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px;margin-bottom:18px;align-items:start}
+.mgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.mcard{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.mcard header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:6px}
+.mcard header b{font-size:16px}
+.mcard .sc{font-size:24px;font-weight:600;color:var(--vlm);font-variant-numeric:tabular-nums}
+.loading{padding:40px 0;color:var(--mute)}
+.hint{font-size:13px;color:var(--mute);margin-top:10px}
+details.msg{margin-top:10px}
+details.msg summary{cursor:pointer;font-size:14px;color:var(--tru)}
+pre.prompt{white-space:pre-wrap;overflow-wrap:anywhere;font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0 0;max-width:100%}
+/* exemples */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+.card{border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;background:var(--bg)}
+.card .pics{background:var(--well);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:8px}
+.card .pics .tile{cursor:pointer}
+.card .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;flex:1}
+.card h3{font-size:18px}
+.card p{font-size:15px;margin:0}
+.card .qq{font-size:14px;line-height:1.45;border-left:3px solid var(--vlm);padding-left:10px}
+.card .qq q{font-style:italic;quotes:"«\00a0" "\00a0»"}
+.card .qq span{display:block;font-size:12.5px;color:var(--mute)}
+.card .go{margin-top:auto;align-self:flex-start;border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer;min-height:36px}
+/* résultats */
+.res{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(20px,4vw,48px);margin-top:18px;align-items:start}
+.chart{position:relative;height:420px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%}
+.chart text{font-size:13px;fill:var(--mute);font-variant-numeric:tabular-nums}
+.chart .lab{fill:var(--ink)}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:7px;white-space:nowrap;transform:translate(-50%,-115%);display:none;z-index:3}
+.rows{display:grid;gap:10px}
+.r{display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr) 52px;gap:10px;align-items:center;font-size:15px}
+.r .track{position:relative;height:24px;background:var(--soft);border-radius:5px}
+.r .fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--fed)}
+.r .fill.on{background:var(--vlm)}.r .fill.tr{background:var(--tru)}
+.r .ci{position:absolute;top:50%;height:2px;background:var(--ink);opacity:.55}
+.r .chance{position:absolute;left:50%;top:-4px;bottom:-4px;border-left:2px dashed var(--ink);opacity:.35}
+.r .val{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.r .nm small{display:block;font-size:12px;color:var(--mute)}
+.seg{display:inline-flex;gap:4px;flex-wrap:wrap}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,48px);margin-top:34px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--mute);font-size:13px}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+details.spec{margin-top:28px;border:1px solid var(--line);border-radius:12px;padding:6px 16px}
+details.spec>summary{cursor:pointer;padding:10px 0;font-weight:600}
+/* méthode */
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:18px}
+.step{border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.step .pic{background:var(--well);border-radius:10px;padding:8px;min-height:120px;display:grid;align-content:center}
+.step h3{font-size:17px}
+.step p{font-size:14.5px;margin:0}
+.bubble{background:#fff;color:#14171b;border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.4;font-style:italic}
+.bubble b{color:#c9430c;font-style:normal}
+.cols2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,48px);margin-top:30px}
+.cols2 ul{margin:0;padding-left:18px}
+.cols2 li{margin-bottom:8px}
+dl.gl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:0;font-size:15px}
+dl.gl dt{font-weight:600}
+dl.gl dd{margin:0}
+footer{border-top:1px solid var(--line);font-size:14px;color:var(--mute)}
+/* U-Net */
+.unet-top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start;margin-top:14px}
+.io3{margin:0;background:var(--well);border-radius:14px;padding:10px}
+.io3 figcaption{font-size:13px;color:#aab1ba;margin-top:8px;line-height:1.45}
+.arch{border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:10px;overflow-x:auto}
+.arch svg{display:block;width:100%;min-width:620px;height:auto}
+.arch .bx{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+.arch .bd{fill:var(--trusoft);stroke:var(--tru)}
+.arch .bn{fill:var(--ink)}
+.arch .lb{font-size:13px;fill:var(--ink);font-weight:600}
+.arch .rs{font-size:12px;fill:var(--mute)}
+.arch .iot{font-size:14px;fill:var(--ink);font-weight:600}
+.arch .lg{font-size:12.5px;fill:var(--mute)}
+.arch .sk2{font-size:12px;fill:var(--mute);font-style:italic}
+.arch .dn,.arch .up,.arch .io{stroke:var(--ink);stroke-width:1.5;fill:none}
+.arch line.io{stroke-width:2}
+.arch .sk{stroke:var(--fed);stroke-width:1.5;stroke-dasharray:5 4}
+.arch .ar{fill:var(--ink)}.arch .ar2{fill:var(--fed)}
+.cv{display:grid;grid-template-columns:auto repeat(5,minmax(0,1fr));gap:4px;font-size:13px;margin-top:12px;align-items:center}
+.cv .h{color:var(--mute);text-align:center}
+.cv .rl{color:var(--mute);padding-right:6px;white-space:nowrap}
+.cv .c{height:28px;border-radius:5px;background:var(--soft);border:1px solid var(--line)}
+.cv .c.p{background:var(--ink);border-color:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:12px}
+ul.pl{margin:0;padding-left:18px;font-size:15px}
+ul.pl li{margin-bottom:8px}
+code{font:13.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border-radius:4px;padding:0 4px}
+pre.code{font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:8px 0 0;overflow-x:auto;white-space:pre}
+pre.code .kw{color:var(--tru)}pre.code .cm{color:var(--mute);font-style:italic}pre.code .st{color:var(--vlm)}
+details.code{border-bottom:1px solid var(--line);padding:8px 0}
+details.code summary{cursor:pointer;font-weight:500;font-size:15px}
+details.code summary code{background:none;padding:0}
+.dlbtn{display:inline-block;margin:14px 0 4px;background:var(--ink);color:var(--bg);text-decoration:none;border-radius:999px;padding:8px 16px;font-size:14px}
+@media(max-width:760px){.unet-top{grid-template-columns:minmax(0,1fr)}}
+/* visionneuse */
+#lb{position:fixed;inset:0;z-index:50;background:rgba(5,6,8,.94);color:#e8eaed;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+#lb[hidden]{display:none}
+#lb .lt{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;max-width:1100px;width:100%;margin:0 auto}
+#lb .cap{font-size:15px;line-height:1.4}
+#lb .cap small{display:block;color:#9aa1aa;font-size:13px}
+#lb .x{background:#22262c;border:0;border-radius:999px;width:40px;height:40px;cursor:pointer;color:#fff;font-size:20px;flex:none}
+#lb .stage{display:grid;place-items:center;min-height:0}
+#lb .big{width:min(74vh,92vw);aspect-ratio:1;border-radius:8px;background-color:#000;background-size:300% 700%;background-repeat:no-repeat}
+#lb .ctrl{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:1100px;margin:0 auto}
+#lb .ctrl .pill{background:#17191d;color:#e8eaed;border-color:#33373e}
+#lb .ctrl .pill[aria-pressed=true]{background:#e8eaed;color:#111;border-color:#e8eaed}
+#lb .ctrl .pill.t{border-color:#3d6fc4}
+@media(max-width:1000px){.srow{grid-template-columns:170px minmax(0,1fr)}.srow .say{grid-column:1/-1}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.res{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.bar{position:static}.top,.phead,.mfocus,.split,.cols2{grid-template-columns:minmax(0,1fr)}.ref{grid-template-columns:minmax(0,1fr)}.mgrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.srow{grid-template-columns:minmax(0,1fr)}.cards,.steps{grid-template-columns:minmax(0,1fr)}.r{grid-template-columns:minmax(0,1fr) 52px}.r .track{grid-column:1/-1;grid-row:2}table{font-size:13px}th,td{padding:6px 4px}.chart{height:340px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.srow.flash{animation:none}}
+/* explorateur du recalage */
+.rx-sum{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:baseline;margin:4px 0 14px}
+.rx-sum b.num{font-size:26px;font-weight:600}
+.rx-sum .vlm{color:var(--vlm)}.rx-sum .tru{color:var(--tru)}
+.rx-prompt{margin:0 0 18px;font-size:14px}
+.rx-prompt summary{cursor:pointer;color:var(--mute)}
+.rx-prompt p{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:var(--soft);border-radius:8px;padding:10px 12px;margin:8px 0 0;max-width:110ch}
+.rx-list{display:grid;gap:14px}
+.rx-c{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg)}
+.rx-c.sq{grid-template-columns:minmax(0,300px) minmax(0,1fr)}
+.rx-img{background:var(--well);padding:8px;display:flex;align-items:center}
+.rx-pic{width:100%;background-repeat:no-repeat;cursor:zoom-in;border:0;padding:0;border-radius:4px;display:block}
+.rx-pic.mos{aspect-ratio:3/1;background-size:100% 500%}
+.rx-pic.g16{aspect-ratio:1/1;background-size:500% 100%}
+.rx-pic.ab{aspect-ratio:2/1;background-size:1600% 500%}
+.rx-abgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;width:100%}
+.rx-txt{padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.rx-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.rx-head .rx-v{font-weight:600}
+.rx-tag{font-size:12.5px;border-radius:999px;padding:2px 9px;background:var(--trusoft);color:var(--tru);white-space:nowrap}
+.rx-tag.vl{background:var(--vlmsoft);color:var(--vlm)}
+.rx-tag.bad{background:light-dark(#fdeaea,#3a1616);color:light-dark(#b3261e,#ff8a80)}
+.rx-tag.ok{background:light-dark(#e6f4ea,#13301d);color:light-dark(#1e7a3c,#7fd69b)}
+.rx-score{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+.rx-score .n{font-size:30px;font-weight:600;color:var(--vlm);line-height:1}
+.rx-score .t{font-size:15px;color:var(--tru)}
+.rx-reason{font-style:italic;font-size:14.5px;line-height:1.5;margin:0;color:var(--ink)}
+.rx-none{color:var(--mute);font-size:14px}
+.rx-lb{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:10px}
+.rx-lb[hidden]{display:none}
+.rx-lb-in{width:min(96vw,calc(88vh * var(--ar,3)));max-height:88vh;overflow:auto}
+.rx-lb-in .rx-pic{cursor:default}
+@media (max-width:760px){.rx-c,.rx-c.sq{grid-template-columns:1fr}}
+</style>
+
+<header class="band hero">
+ <div class="wrap">
+  <div class="kick">Projet 32 · LaTIM / IMT Atlantique · rapport final · décembre 2026</div>
+  <h1>Un modèle vision-langage peut-il juger une image médicale produite par un algorithme ?</h1>
+  <p class="lede">Deux volets, une même question. En <b>synthèse</b>, un réseau fabrique un scanner à partir d’une IRM. En <b>recalage</b>, un algorithme déforme un scanner pulmonaire pour l’aligner sur un autre. Dans les deux cas, nous avons demandé à des VLM qui tournent en local de juger le résultat sans connaître la vérité, puis comparé leur avis à des mesures objectives.</p>
+ </div>
+</header>
+<nav class="tabs" id="tabs" role="tablist" aria-label="Parties du rapport">
+ <div class="tabs-in">
+  <button role="tab" data-tab="conclusion">Conclusion</button>
+  <button role="tab" data-tab="synthese">Synthèse · résultats</button>
+  <button role="tab" data-tab="explorer">Synthèse · explorer les réponses</button>
+  <button role="tab" data-tab="recalage">Recalage · résultats</button>
+  <button role="tab" data-tab="recexplorer">Recalage · explorer les réponses</button>
+  <button role="tab" data-tab="methode">Méthode et U-Net</button>
+  <button role="tab" data-tab="livrables">Livrables et sources</button>
+ </div>
+</nav>
+<main>
+<div class="tab" id="tab-conclusion" data-tab="conclusion">
+<section class="band" style="padding-bottom:12px">
+ <div class="wrap">
+  <div class="answer">
+   <div class="kick" style="margin-bottom:8px">Notre réponse</div>
+   <p class="ans">Pas encore comme juge autonome. Les VLM locaux voient les défauts <b>grossiers</b>, mais ne départagent pas de façon fiable deux résultats <b>proches</b>, et leur avis change selon la façon dont on leur montre l’image.</p>
+   <p class="ans2">C’est vrai dans les deux volets, sur deux tâches très différentes : juger un scanner synthétique du cerveau, et juger un recalage pulmonaire. Aujourd’hui, un VLM peut servir de <b>premier filtre</b> pour repérer des résultats manifestement ratés, sous le contrôle d’un humain. Il ne remplace ni une mesure objective, ni l’œil d’un expert.</p>
+  </div>
+ </div>
+</section>
+<section id="vos-questions" class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>Vos questions, nos réponses</h2>
+  <p class="mute" style="max-width:80ch">Les points soulevés lors de la dernière revue, et où trouver le détail.</p>
+  <div class="qa">
+   <div class="qrow"><div class="qq2">Comment le U-Net apprend-il à passer de l’IRM au CT ?</div><div>U-Net 2D de 2 millions de paramètres, perte L1 entre CT prédit et vrai CT, Adam, 100 époques, validation croisée à 5 groupes. Architecture, courbes et code en ligne.</div><button class="lnk" data-go="methode" data-anchor="unet">Voir →</button></div>
+   <div class="qrow"><div class="qq2">Quelles images, quelles fenêtres, quels canaux ?</div><div>6 images PNG séparées, 3 coupes non contiguës, sans superposition ; quatre fenêtres testées, dont une en trois canaux RGB. Schéma et prompts exacts.</div><button class="lnk" data-go="synthese" data-anchor="entrees">Voir →</button></div>
+   <div class="qrow"><div class="qq2">Montrer les prompts</div><div>Texte intégral de chaque consigne, synthèse et recalage, tel qu’il a été envoyé.</div><button class="lnk" data-go="synthese" data-anchor="entrees">Synthèse →</button></div>
+   <div class="qrow"><div class="qq2">Est-ce robuste à une petite altération ?</div><div>Peu : 17,5 points d’écart médian entre deux sCT presque identiques, 20 points en changeant la fenêtre, 9 points en changeant l’ordre des coupes. Pas de test de perturbation contrôlée : prochaine étape.</div><button class="lnk" data-go="synthese" data-anchor="questions">Voir →</button></div>
+   <div class="qrow"><div class="qq2">Sépare-t-il bons et mauvais sCT du U-Net 100 ?</div><div>Non : corrélation −0,15 sur 60 patients ; le meilleur (49 HU) et le pire (162 HU) reçoivent tous deux 10/100.</div><button class="lnk" data-go="synthese" data-anchor="questions">Voir →</button></div>
+   <div class="qrow"><div class="qq2">Distingue-t-il 50 et 100 époques ?</div><div>Non : 5,5 HU d’écart réel en moyenne, trop peu ; il préfère même le U-Net 50 dans 31 cas sur 60.</div><button class="lnk" data-go="synthese" data-anchor="questions">Voir →</button></div>
+   <div class="qrow"><div class="qq2">Voit-il les grands écarts (1 contre 5 mm) ?</div><div>En synthèse, oui : 49 % de bons classements sous 10 HU d’écart, 94 % au-delà de 50 HU. En recalage, les écarts disponibles ne dépassent pas 2,94 mm ; seuls les contrôles grossièrement déformés sont nettement vus.</div><button class="lnk" data-go="recalage" data-anchor="rec-questions">Recalage →</button></div>
+   <div class="qrow"><div class="qq2">Que sait-il faire ?</div><div>Nommer les structures, repérer une lésion sur l’IRM et vérifier si le sCT la reproduit, voir les artefacts francs.</div><button class="lnk" data-go="synthese" data-anchor="questions">Voir →</button></div>
+   <div class="qrow"><div class="qq2">Le cerveau « homogène » trompe-t-il le modèle ?</div><div>Oui : Gemma 4 le reproche dans 79 % de ses réponses, alors que c’est normal en CT. Guider la consigne avec des contraintes cliniques visuelles est une piste non explorée.</div><button class="lnk" data-go="synthese" data-anchor="questions">Voir →</button></div>
+   <div class="qrow"><div class="qq2">En recalage, tout est-il à jeter ?</div><div>Non : contrôles grossiers vus 16 fois sur 16, le raisonnement double les bons classements de Gemma 4, et les représentations internes contiennent une partie de l’information sur les plis.</div><button class="lnk" data-go="recalage" data-anchor="rec-questions">Voir →</button></div>
+   <div class="qrow"><div class="qq2">Analyse qualitative</div><div>Six cas commentés et vérifiés sur les images, et les 18 795 réponses consultables avec leurs images.</div><button class="lnk" data-go="synthese" data-anchor="exemples">Voir →</button></div>
+  </div>
+ </div>
+</section>
+
+
+<section class="band" style="padding-top:12px">
+ <div class="wrap">
+  <h2>Les deux volets en un coup d’œil</h2>
+  <div class="vcards">
+   <article class="vcard">
+    <div class="kick">Volet 1 · synthèse</div>
+    <h3>Juger un scanner synthétique (sCT) fabriqué depuis une IRM</h3>
+    <div class="vstat"><b class="num">86 %</b><span>des paires « U-Net contre modèle publié » bien rangées par Gemma 4</span></div>
+    <div class="vstat"><b class="num">44 à 48 %</b><span>des paires d’une même famille de sCT : le hasard (50 %)</span></div>
+    <p class="small">180 patients du cerveau (SynthRAD 2023), 5 sCT par patient, 7 VLM, 18 795 réponses. Meilleur juge : Gemma 4 31B. Un juge qui ne regarde aucune image, et range les sCT selon leur générateur, fait mieux (96 %).</p>
+    <div class="vbtns"><button data-go="synthese">Résultats de la synthèse →</button><button class="ghost" data-go="explorer">Explorer les 18 795 réponses</button></div>
+   </article>
+   <article class="vcard">
+    <div class="kick">Volet 2 · recalage</div>
+    <h3>Juger un recalage déformable de scanners pulmonaires</h3>
+    <div class="vstat"><b class="num">71 / 122</b><span>paires bien classées au mieux (Muse), contre environ la moitié au hasard</span></div>
+    <div class="vstat"><b class="num">0 / 22</b><span>vrais plis signalés par 4 modèles sur 5 ; Gemma en voit 10, avec beaucoup de fausses alertes</span></div>
+    <p class="small">10 cas DIR-Lab, 5 recalages pTVreg par cas, jusqu’à 7 VLM, 35 406 requêtes. Les contrôles grossièrement déformés, eux, sont bien signalés (16 sur 16 pour Gemma et MiniCPM).</p>
+    <div class="vbtns"><button data-go="recalage">Résultats du recalage →</button></div>
+   </article>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>Ce que les deux volets montrent ensemble</h2>
+  <div class="lessons">
+   <div class="lesson"><div class="fnum">1</div><div><h3>Les grosses différences sont vues</h3>
+    <p>En synthèse, Gemma 4 sépare bien nos U-Net (environ 90 HU d’erreur) des trois modèles publiés (environ 120 HU). Lors de la première campagne, avec des sCT de qualité très variée (de 101 à 248 HU), Qwen3.8 atteignait une corrélation de 0,68 avec l’erreur réelle, sur les patients de réglage. En recalage, un motif grossièrement déformé est signalé presque à chaque fois.</p></div></div>
+   <div class="lesson"><div class="fnum">2</div><div><h3>Les différences fines ne le sont pas</h3>
+    <p>Deux sCT de la même famille, ou deux recalages proches, sont rangés au hasard, ou presque. Deux sCT à 1 HU d’écart reçoivent 65 et 20 ; un recalage à 4,51 mm de TRE reçoit 88, un autre à 1,57 mm, 82 à 92. Un vrai pli, local, échappe à la plupart des modèles.</p></div></div>
+   <div class="lesson"><div class="fnum">3</div><div><h3>La présentation de l’image pèse autant que le modèle</h3>
+    <p>Fenêtre large ou fenêtre cerveau : la même lésion est déclarée absente (15/100) ou bien vue (65/100). Échanger le rouge et le bleu d’une image divise par deux les bons classements de MiniCPM. Zoomer sur un pli multiplie les détections, mais aussi les fausses alertes. Tout juge de ce type doit être validé dans son format exact.</p></div></div>
+   <div class="lesson"><div class="fnum">4</div><div><h3>Les explications sont convaincantes, pas toujours justes</h3>
+    <p>Les réponses citent des structures anatomiques précises et le bon numéro d’image. Pourtant, Gemma 4 félicite un sCT d’avoir « bien rendu » une cavité qu’il a remplie d’air par erreur, et les justifications du recalage citent les mêmes structures pour un bon et un mauvais alignement. Une explication bien écrite ne prouve pas que le modèle a vu le défaut.</p></div></div>
+   <div class="lesson"><div class="fnum">5</div><div><h3>Un juge simple sert de garde-fou</h3>
+    <p>En synthèse, ranger les sCT selon leur seul générateur, sans regarder l’image, fait mieux que le meilleur VLM. En recalage, une simple corrélation de pixels fait au moins aussi bien que les représentations internes des modèles. Sans ce type de référence, un score de VLM peut paraître bon alors qu’il ne reflète que des indices faciles.</p></div></div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <div class="cols2" style="margin-top:0">
+   <div>
+    <h2>Nos recommandations</h2>
+    <ul class="pl reco">
+     <li><b>Utiliser un VLM comme filtre, pas comme juge.</b> Il peut trier les résultats manifestement ratés avant une relecture humaine, pas valider seul un sCT ou un recalage.</li>
+     <li><b>Le préférer en local.</b> Tous nos tests ont tourné sur une seule carte graphique, sans envoyer de données de patient à l’extérieur : c’est faisable, en quelques secondes par image.</li>
+     <li><b>Valider le format exact avant tout usage.</b> Fenêtre, couleurs, cadrage, nombre de coupes et consigne changent les résultats : un réglage testé sur un format ne vaut pas pour un autre.</li>
+     <li><b>Toujours comparer à un juge simple</b> (sans image, ou fondé sur une mesure de pixels) et sur des patients mis de côté jusqu’à la fin.</li>
+    </ul>
+   </div>
+   <div>
+    <h2>Pour aller plus loin</h2>
+    <ul class="pl">
+     <li><b>Comparer plutôt que noter :</b> montrer deux résultats côte à côte, dans les deux ordres, et interroger plusieurs fois.</li>
+     <li><b>Spécialiser un modèle :</b> le volet recalage montre qu’une petite tête entraînée sur les représentations internes retrouve des plis que le texte ignore. Un entraînement ciblé sur des exemples annotés est la piste la plus prometteuse.</li>
+     <li><b>Faire relire par un radiologue</b> un échantillon d’images et d’explications, pour savoir ce qu’un expert voit lui-même entre deux résultats proches.</li>
+     <li><b>Élargir :</b> plus de patients, d’autres algorithmes de synthèse et de recalage, et le volume entier plutôt que trois coupes.</li>
+    </ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>Ce que contient ce rapport</h2>
+  <div class="scroll"><table class="livr">
+   <tbody>
+    <tr><td><button class="lnk" data-go="synthese">Synthèse · résultats</button></td><td>L’analyse du volet synthèse : six cas commentés, ce qu’on retient, limites et pistes.</td></tr>
+    <tr><td><button class="lnk" data-go="explorer">Synthèse · explorer les réponses</button></td><td>Toutes les réponses des 7 VLM, mot pour mot, à côté des images qu’ils ont vues, du vrai scanner et de l’erreur réelle, pour les 180 patients.</td></tr>
+    <tr><td><button class="lnk" data-go="recalage">Recalage · résultats</button></td><td>L’analyse du volet recalage pulmonaire, avec le rapport complet en PDF.</td></tr>
+    <tr><td><button class="lnk" data-go="methode">Méthode et U-Net</button></td><td>Le protocole du volet synthèse et notre générateur U-Net : architecture, entraînement, résultats et code.</td></tr>
+    <tr><td><button class="lnk" data-go="livrables">Livrables et sources</button></td><td>Tous les liens à conserver : présentation, code, rapport du recalage, données et références.</td></tr>
+   </tbody></table></div>
+  <p class="hint" style="margin-top:12px">Le code des deux volets est dans le dépôt du projet. Toutes les données utilisées sont publiques (SynthRAD 2023, DIR-Lab) et tous les modèles tournent en local.</p>
+ </div>
+</section>
+
+</div>
+<div class="tab" id="tab-synthese" data-tab="synthese">
+<section id="synth-intro" class="band" style="padding-bottom:10px">
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <div class="kick">Volet 1 · synthèse d’images</div>
+    <h2 class="big">Un VLM peut-il juger un scanner synthétique ?</h2>
+    <p class="lede">Pour 180 patients, nous avons montré à 7 modèles d’IA locaux l’IRM et cinq scanners synthétiques (sCT) tous plausibles, et leur avons demandé de les décrire puis de les noter. Toutes leurs réponses, mot pour mot, sont dans l’onglet <a href="#explorer" data-go="explorer">Explorer les réponses</a>. Le constat : le meilleur, Gemma 4, repère les sCT nettement moins bons, mais ne sait pas encore départager deux sCT proches.</p>
+   </div>
+   <div class="figs">
+    <div><b class="num">180</b><span>patients, cerveau, 3 hôpitaux</span></div>
+    <div><b class="num">5</b><span>sCT par patient</span></div>
+    <div><b class="num">7</b><span>VLM de 27 à 36 milliards de paramètres</span></div>
+    <div><b class="num" id="nj">18 795</b><span>réponses, toutes consultables ici</span></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+
+
+
+<section id="entrees" class="band">
+ <div class="wrap">
+  <h2>Ce que reçoit le VLM, exactement</h2>
+  <p class="mute" style="max-width:80ch">Un seul message par sCT : des images séparées, puis un texte qui décrit chaque image et donne la consigne. Le modèle ne voit jamais le vrai CT, ni l’erreur, ni le nom du générateur.</p>
+  <div class="inp">
+   <div>
+    <div class="inwell">
+     <div class="inlab">Images 1 à 3 · IRM, coupes basse, du milieu, haute</div>
+     <div class="trip" id="in-mri"></div>
+     <div class="inlab" style="margin-top:10px">Images 4 à 6 · sCT à juger, mêmes coupes, fenêtre large</div>
+     <div class="trip" id="in-sct"></div>
+    </div>
+    <dl class="gl" style="margin-top:16px">
+     <dt>Format</dt><dd>6 fichiers PNG distincts de 512 × 512 pixels (9 avec l’affichage cerveau + os), envoyés dans le même message. Pas de superposition, pas de mosaïque, aucun texte dans l’image.</dd>
+     <dt>Coupes</dt><dd>3 coupes axiales <b>non contiguës</b>, à 35, 50 et 65 % de la hauteur de la tête, aux mêmes niveaux pour l’IRM et le sCT, recadrées sur la tête.</dd>
+     <dt>Ordre</dt><dd>L’IRM d’abord (basse, milieu, haute), puis le sCT dans le même ordre.</dd>
+     <dt>Réponse</dt><dd>Format JSON imposé : une explication de 3 à 5 phrases, <i>puis</i> une note de 0 à 100. Température 0 et graine fixe : la même question donne la même réponse.</dd>
+    </dl>
+   </div>
+   <div>
+    <div class="grp" id="in-pbar" style="margin-bottom:8px"><span class="l">Consigne</span></div>
+    <pre class="prompt" id="in-prompt" style="margin-top:0"></pre>
+    <p class="hint">Le texte exact envoyé avec les six images, en anglais. La consigne retenue pour le test est « Cohérence avec l’IRM ».</p>
+   </div>
+  </div>
+
+  <h3 style="margin:34px 0 6px">Les quatre affichages testés</h3>
+  <p class="small mute" style="max-width:85ch">Un scanner contient des valeurs de −1000 HU (air) à plus de +1000 HU (os). Un écran n’affiche que 256 niveaux de gris : la <b>fenêtre</b> choisit la plage de HU qui sera visible. Même sCT, même coupe, quatre fenêtres :</p>
+  <div class="wins" id="wins"></div>
+  <p class="hint">Patient 1BA005, sCT du U-Net 100, coupe du milieu. L’affichage large a été retenu à l’issue de la phase 1 (meilleur en moyenne sur les 7 modèles). En « 3 canaux », chaque couleur porte une fenêtre différente : le modèle reçoit trois contrastes dans une seule image.</p>
+ </div>
+</section>
+
+<section id="exemples" class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>Six cas qui résument ce qu’on a vu</h2>
+  <p class="mute" style="max-width:70ch">Chaque carte ouvre le cas dans l’explorateur, avec les images, la réponse complète et le vrai scanner pour vérifier.</p>
+  <div class="cards" id="cards"></div>
+ </div>
+</section>
+
+<section id="resultats" class="band">
+ <div class="wrap">
+  <h2>Gemma 4 sépare deux familles de sCT, pas deux sCT proches</h2>
+  <p style="max-width:75ch">Sur les 60 patients de test, mis de côté jusqu’à la fin, la note de Gemma 4 baisse quand l’erreur réelle monte. Mais cette tendance vient presque entièrement de l’écart entre nos U-Net et les trois modèles publiés (Li, Fu, Spadea) : à l’intérieur de chaque famille, la note ne suit plus l’erreur.</p>
+  <div class="res">
+   <div>
+    <h3 style="margin-bottom:12px">Le meilleur sCT a-t-il la meilleure note ?</h3>
+    <div class="rows" id="pairs"></div>
+    <p class="hint">Part des paires de sCT d’un même patient où le sCT le plus proche du vrai CT reçoit la meilleure note (égalité = une demi-paire). Trait pointillé : 50 %, le hasard. Gemma 4, test, 60 patients.</p>
+   </div>
+   <div>
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+     <h3>Note du VLM contre erreur réelle</h3>
+     <div class="seg" id="lines"><button class="pill" data-l="0" aria-pressed="true">Les 300 sCT</button><button class="pill" data-l="1" aria-pressed="false">U-Net 100 seul</button></div>
+    </div>
+    <div class="chart" id="scatter"><div class="tip" id="tip"></div></div>
+    <p class="hint">Un point = un sCT de test. « U-Net 100 seul » ne garde que les 60 sCT d’un même générateur : la note n’y suit pas l’erreur. Plein : nos U-Net. Creux : Li, Fu, Spadea. Les notes sont arrondies à 5, des points se superposent. Cliquez un point pour ouvrir le patient.</p>
+   </div>
+  </div>
+  <div class="split">
+   <div>
+    <h3 style="margin-bottom:12px">Les 7 modèles, sur les mêmes 60 patients</h3>
+    <div class="rows" id="models"></div>
+    <p class="hint">Part des paires bien classées (écart d’erreur d’au moins 10 HU), avec son intervalle de confiance à 95 %. En bleu, un juge de référence qui ne regarde aucune image : il classe toujours dans l’ordre moyen des générateurs (U-Net 100, U-Net 50, puis Li, Fu, Spadea).</p>
+   </div>
+   <div>
+    <h3 style="margin-bottom:12px">Ce qui a compté dans les réglages</h3>
+    <p class="small">Pour Gemma 4, l’<b>affichage</b> et la <b>consigne</b> pèsent autant : environ 0,2 d’écart entre le meilleur et le moins bon réglage. L’affichage a été choisi sur la moyenne des 7 modèles (fenêtre large), avant de savoir quel modèle serait le meilleur ; la consigne, pour Gemma 4. ✓ = réglage retenu.</p>
+    <div class="scroll"><table id="choice"></table></div>
+    <p class="hint">Corrélation de classement à l’intérieur de chaque patient (1 = ordre parfait, 0 = hasard), Gemma 4, patients de validation. Les choix ont été faits sur ces patients, puis vérifiés une seule fois sur le test.</p>
+   </div>
+  </div>
+  <details class="spec"><summary>Pour les spécialistes : tous les chiffres du test</summary>
+   <div class="scroll"><table id="spec"></table></div>
+   <p class="hint">Corrélation intra-patient : Spearman entre note et erreur réelle (coupes montrées), calculé pour chaque patient puis moyenné ; IC 95 % par bootstrap sur les patients. Globale : tous les sCT mélangés. AUROC : sCT sous ou au-dessus de 100 HU d’erreur. Dose (Gemma 4) : corrélation intra-patient de la note avec le taux gamma, 0,59 en photons et 0,11 en protons.</p>
+  </details>
+ </div>
+</section>
+
+<section id="questions" class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <div class="kick">Questions posées lors de la dernière revue</div>
+  <h2>Réponses directes</h2>
+  <p class="mute" style="max-width:80ch">Toutes ces réponses sont calculées sur les données existantes du test (Gemma 4, consigne « Cohérence avec l’IRM », affichage large, 60 patients), sauf mention contraire. Aucune nouvelle expérience n’a été lancée.</p>
+
+  <div class="finding">
+   <div class="fnum">1</div>
+   <div>
+    <h3>Voit-il mieux les grands écarts que les petits ?</h3>
+    <p><b>Oui, nettement.</b> C’est l’équivalent, en synthèse, de la question « 1 mm contre 5 mm » du recalage. Entre deux sCT d’un même patient qui diffèrent de moins de 10 HU, Gemma 4 met la meilleure note au bon sCT une fois sur deux, comme le hasard. Au-delà de 50 HU d’écart, il a raison 94 fois sur 100.</p>
+    <div class="rows" id="gapbars" style="max-width:760px"></div>
+    <p class="hint">Les 600 paires de sCT des 60 patients de test, rangées par écart d’erreur réelle entre les deux sCT. Égalité de note = une demi-paire. Trait pointillé : 50 %, le hasard.</p>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">2</div>
+   <div>
+    <h3>Sépare-t-il les bons et les mauvais sCT du U-Net 100 ?</h3>
+    <p><b>Non.</b> Sur les 60 sCT du U-Net 100, l’erreur réelle va de 49 à 162 HU, la note de 10 à 90, mais l’une ne suit pas l’autre (corrélation de rang −0,15, non significative). Le cas le plus juste et le cas le plus faux reçoivent la même note, 10/100. Le nuage de points de la section précédente permet d’isoler ces 60 sCT.</p>
+    <div class="pairx">
+     <figure><div class="trip" id="ext-a"></div><figcaption><b>1BC036 · 49 HU d’erreur · 10/100</b><q>a total failure to generate any internal anatomy … a featureless grey mass</q></figcaption></figure>
+     <figure><div class="trip" id="ext-b"></div><figcaption><b>1BA141 · 162 HU d’erreur · 10/100</b><q>the images lack the sharpness, contrast, and structural detail of a real CT</q></figcaption></figure>
+    </div>
+    <p class="hint">Chaque fois : l’IRM, le vrai CT (jamais montré au VLM) et le sCT jugé, coupe la plus parlante. Pour 1BC036, le vrai CT est lui aussi gris et uniforme dans cette fenêtre : le modèle reproche au sCT ce qui est normal (voir la question 6).</p>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">3</div>
+   <div>
+    <h3>Distingue-t-il 50 et 100 époques ?</h3>
+    <p><b>Non, et ce n’est pas surprenant.</b> Le U-Net 100 est plus proche du vrai CT chez 52 patients sur 60, mais de 5,5 HU seulement en moyenne : les deux sCT sont presque identiques. Gemma 4 préfère pourtant le U-Net 50 dans 31 cas, et le U-Net 100 dans 18.</p>
+    <div class="stackchart" id="u50" style="max-width:760px"></div>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">4</div>
+   <div>
+    <h3>À quel point la note est-elle robuste ?</h3>
+    <p><b>Peu.</b> Quand l’image ne change pas, ou presque, la note devrait rester stable. Elle bouge pourtant de 10 à 20 points selon la façon de présenter ou de demander, et de 55 points d’un modèle à l’autre.</p>
+    <div class="scroll"><table>
+     <thead><tr><th>Ce qui change</th><th>Ce qui ne change pas</th><th style="text-align:right">Écart de note</th></tr></thead>
+     <tbody>
+      <tr><td>U-Net 50 contre U-Net 100</td><td>Presque l’image : 5,5 HU d’écart réel en moyenne</td><td class="n"><b>17,5 points</b> en médiane</td></tr>
+      <tr><td>La fenêtre d’affichage (4 fenêtres)</td><td>Le sCT, la consigne</td><td class="n"><b>20 points</b> en médiane</td></tr>
+      <tr><td>La consigne (3 consignes)</td><td>Le sCT, l’affichage</td><td class="n"><b>10 points</b> en médiane</td></tr>
+      <tr><td>Le modèle (7 VLM)</td><td>Le sCT, l’affichage, la consigne</td><td class="n"><b>55 points</b> en médiane</td></tr>
+      <tr><td>Recalage : l’ordre des 16 coupes</td><td>Les images elles-mêmes</td><td class="n"><b>9 points</b> en médiane, jusqu’à 43</td></tr>
+     </tbody></table></div>
+    <p class="hint">Écart = note la plus haute moins note la plus basse pour un même sCT. Fenêtres : 195 sCT des 39 patients de la phase 1, consigne « Qualité globale ». Consignes : 600 sCT de validation. Modèles et U-Net : 300 et 60 sCT de test. Recalage : Qwen 4, 80 candidats (volet recalage). Un test de perturbation contrôlée (bruit léger, décalage d’un pixel, changement d’intensité) n’a pas été mené : c’est la prochaine expérience à faire.</p>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">5</div>
+   <div>
+    <h3>Que sait-il faire ?</h3>
+    <p><b>Lire l’anatomie et repérer une pathologie sur l’IRM.</b> Ses explications nomment les bonnes structures (crâne dans 98 % des réponses, ventricules 75 %, sinus 55 %) et, quand l’IRM montre une lésion, il la situe et vérifie si le sCT la reproduit : la masse centrale de 1BA151, la lésion kystique de 1BA141 et de 1BB096 ; pour 1BC036, il signale une pathologie sans la localiser. Il voit aussi les défauts francs : les artefacts en blocs à l’avant de la tête des modèles publiés (1BA151).</p>
+    <div class="rows" id="knows" style="max-width:760px"></div>
+    <p class="hint">Part des 300 explications de Gemma 4 (test) qui nomment chaque élément. Nommer une structure ne prouve pas qu’elle est bien localisée : les exemples cités ont été vérifiés sur les images, un par un.</p>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">6</div>
+   <div>
+    <h3>Le piège du cerveau « homogène »</h3>
+    <p>En fenêtre large, un vrai CT montre un cerveau presque uniforme : c’est normal, la substance grise et la blanche ne diffèrent que d’une dizaine de HU, soit un ou deux niveaux de gris. Cinq des sept modèles le reprochent pourtant au sCT dans 39 à 99 % de leurs réponses, Gemma 4 dans 79 %. Ils jugent un CT avec les attentes d’une IRM.</p>
+    <div class="rows" id="homog" style="max-width:760px"></div>
+    <p class="hint">Part des 300 explications de test qui reprochent un cerveau « homogène », « uniforme », « lisse » ou sans détail interne. MedGemma, qui le reproche rarement, met presque toujours la même note (65).</p>
+    <p class="pist"><b>Piste non explorée :</b> guider le modèle dans la consigne avec des contraintes cliniques visuelles, par exemple « en CT, le parenchyme cérébral normal paraît presque homogène ; un kyste ou du liquide se distinguent peu du cerveau en fenêtre large ; ne pénalisez pas l’absence de contraste fin ». C’est la modification la plus simple et probablement la plus rentable.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="limites" class="band">
+ <div class="wrap">
+  <h2>Limites et pistes du volet synthèse</h2>
+  <div class="cols2" style="margin-top:14px">
+   <div><h3 style="margin-bottom:10px">Limites</h3><ul>
+    <li>Trois coupes 2D par patient, pas le volume entier.</li>
+    <li>Une note isolée par sCT : les modèles gardent mal une échelle stable, deux sCT presque identiques peuvent recevoir 20 et 65.</li>
+    <li>La fenêtre large rend le cerveau uniforme, y compris sur le vrai CT : c’est pourtant la critique la plus fréquente des modèles.</li>
+    <li>7 modèles sur 9 prévus : Muse Glimmer (Meta) a renvoyé des réponses vides, MiniCPM-V n’a pas pu être lancé.</li>
+    <li>Vérité terrain = erreur en HU ; en dose, la note suit le gamma en photons (0,59) mais pas en protons (0,11).</li>
+   </ul></div>
+   <div><h3 style="margin-bottom:10px">Pistes</h3><ul>
+    <li>Montrer deux sCT côte à côte et demander lequel est meilleur, plutôt qu’une note absolue.</li>
+    <li>Interroger plusieurs fois chaque sCT et moyenner, pour réduire l’instabilité.</li>
+    <li>Garder l’affichage cerveau + os et corriger la consigne : le noir sur l’IRM n’est pas toujours de l’air.</li>
+    <li><b>Non explorée :</b> guider la consigne avec des contraintes cliniques visuelles (un cerveau homogène est normal en CT).</li>
+    <li><b>Non faite :</b> une mesure de robustesse par perturbations contrôlées (bruit, décalage, intensité).</li>
+    <li>Faire relire un échantillon d’explications par un radiologue : voit-il, lui, la différence entre deux sCT proches ?</li>
+   </ul></div>
+  </div>
+ </div>
+</section>
+</div>
+<div class="tab" id="tab-explorer" data-tab="explorer">
+<section id="explorer" aria-label="Explorateur">
+ <div class="bar">
+  <div class="wrap">
+   <div class="grp">
+    <label for="pat">Patient</label>
+    <button class="pill sq" id="prev" aria-label="Patient précédent">‹</button>
+    <select id="pat"></select>
+    <button class="pill sq" id="next" aria-label="Patient suivant">›</button>
+    <button class="pill" id="rnd">Au hasard</button>
+   </div>
+   <div class="grp" id="modes"><span class="l">Vue</span>
+    <button class="pill" data-mode="sct" aria-pressed="true">Les 5 sCT</button>
+    <button class="pill" data-mode="models" aria-pressed="false">Les 7 modèles</button>
+   </div>
+   <div class="grp" id="mbar"><span class="l">Modèle</span></div>
+   <div class="grp" id="pbar"><span class="l">Consigne</span></div>
+   <div class="grp" id="dbar"><span class="l">Affichage</span></div>
+  </div>
+ </div>
+ <div class="band" style="padding-bottom:0"><div class="wrap"><div class="kick">Volet 1 · synthèse d’images</div><h2>Explorer les réponses</h2><p class="mute" style="max-width:80ch">Choisissez un patient : vous voyez l’IRM et les cinq sCT exactement comme le VLM les a reçus, le vrai CT qu’il n’a jamais vu, l’erreur réelle de chaque sCT, et la réponse complète du modèle avec sa note. Les 18 795 réponses sont là.</p></div></div>
+ <div class="pane"><div class="wrap" id="view"><p class="loading">Chargement des réponses…</p></div></div>
+</section>
+</div>
+<div class="tab" id="tab-recalage" data-tab="recalage">
+<section class="band" style="padding-bottom:10px">
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <div class="kick">Volet 2 · recalage pulmonaire</div>
+    <h2 class="big">Un VLM peut-il juger un recalage pulmonaire ?</h2>
+    <p class="lede">Deux scanners du même thorax, pris à l’inspiration et à l’expiration, montrent les poumons dans des positions différentes. Le recalage déformable transforme le scanner expiratoire pour l’aligner sur le scanner inspiratoire, appelé <b>fixe</b>. Pour chacun des dix cas DIR-Lab, cinq recalages ont été produits avec l’algorithme pTVreg, puis jugés par des VLM locaux. Le constat : <b>les notes départagent certains recalages, mais les égalités et les inversions restent nombreuses, et un pli réel est rarement vu.</b></p>
+   </div>
+   <div class="figs">
+    <div><b class="num">10</b><span>cas DIR-Lab, dont 8 de test</span></div>
+    <div><b class="num">5</b><span>recalages pTVreg par cas</span></div>
+    <div><b class="num">7</b><span>VLM locaux, dont 5 en jugement complet</span></div>
+    <div><b class="num">35 406</b><span>requêtes exécutées</span></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>Deux questions, deux vérités</h2>
+  <div class="cols2" style="margin-top:14px">
+   <div class="qcard">
+    <h3>Alignement</h3>
+    <p>Le juge compare le scanner fixe et le candidat recalé. En superposition, le fixe est codé en rouge et le candidat en cyan : ce qui coïncide apparaît en gris.</p>
+    <p class="small"><b>La vérité :</b> la <b>TRE</b>, distance moyenne en millimètres entre 300 repères anatomiques correspondants après recalage. Plus elle est faible, meilleur est l’alignement. Sur les 50 recalages, elle va de 0,98 à 4,51 mm.</p>
+   </div>
+   <div class="qcard">
+    <h3>Plausibilité</h3>
+    <p>Le juge reçoit le candidat seul et cherche un défaut local de déformation, par exemple un <b>pli</b> : un endroit où le tissu s’est replié sur lui-même.</p>
+    <p class="small"><b>La vérité :</b> le déterminant du Jacobien du champ de déformation. Négatif, il signale une inversion locale : la carte du champ dit où se trouve le pli. 24 des 50 recalages en contiennent au moins un.</p>
+   </div>
+  </div>
+  <figure class="rfig"><img src="recalage/recalage-entrees.webp" alt="Ce que reçoit le modèle : scanner fixe, candidat, fusion rouge et cyan, côte à côte" loading="lazy"><figcaption>DIR-Lab, cas 8. Ce que le modèle voit selon la question posée.</figcaption></figure>
+  <details class="msg"><summary>Voir les mosaïques utilisées comme format commun</summary><figure class="rfig"><img src="recalage/recalage-mosaiques.webp" alt="Mosaïques de trois coupes" loading="lazy"><figcaption>Le format commun : trois coupes réunies dans une seule image.</figcaption></figure></details>
+ </div>
+</section>
+
+<section id="rec-entrees" class="band">
+ <div class="wrap">
+  <h2>Ce que reçoit le VLM en recalage</h2>
+  <div class="cols2" style="margin-top:12px">
+   <div>
+    <dl class="gl">
+     <dt>Mosaïque</dt><dd>Une image de 1 536 × 512 pixels : trois coupes axiales non contiguës (0, 64 et 127) côte à côte. Fusion du CT fixe en rouge et du candidat en cyan : là où ils coïncident, l’image est grise.</dd>
+     <dt>Série de 16</dt><dd>Seize images de 512 × 512 pixels dans une seule requête, coupes non contiguës réparties sur tout le volume, même fusion rouge et cyan.</dd>
+     <dt>Choix A/B</dt><dd>Seize images, chacune juxtaposant les fusions des deux candidats au même niveau ; une seconde requête inverse les côtés.</dd>
+     <dt>Plausibilité</dt><dd>Une mosaïque des coupes 0, 64 et 127 du scanner recalé seul, en niveaux de gris, sans CT fixe.</dd>
+     <dt>Fenêtre</dt><dd>Pulmonaire, de −1000 à +200 HU, pour tous les formats.</dd>
+    </dl>
+   </div>
+   <div>
+    <div class="grp" id="rp-bar" style="margin-bottom:8px"><span class="l">Consigne</span></div>
+    <pre class="prompt" id="rp-text" style="margin-top:0"></pre>
+    <p class="hint">Texte exact de la consigne, en anglais. Le format de réponse JSON et les paramètres d’inférence sont fixés à part.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>Ce qu’on retient</h2>
+
+  <div class="finding">
+   <div class="fnum">1</div>
+   <div>
+    <h3>Les notes départagent certains recalages, pas tous</h3>
+    <p>Chaque recalage est noté séparément. On vérifie ensuite, sur 122 paires d’un même patient et d’un même plan, si la meilleure note va au recalage de plus faible TRE. Au mieux, Muse et Gemma (avec raisonnement) classent bien 71 et 65 paires : à peine plus de la moitié. Sans raisonnement, la plupart des modèles laissent beaucoup d’égalités ; activer le raisonnement aide nettement Gemma (de 28 à 65 bons ordres), MiniCPM et Tencent.</p>
+    <div class="stackchart" id="rclass"></div>
+    <p class="hint">80 mosaïques communes, 122 paires dont l’écart de TRE dépasse 0,05 mm. Un mode de raisonnement par modèle, le meilleur ; entre parenthèses, le même modèle sans raisonnement quand il a été mesuré. Muse et Qwen4 : résultats tirés des journaux bruts du groupe recalage ; toutes les réponses sont dans l’onglet « Recalage · explorer les réponses ».</p>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">2</div>
+   <div>
+    <h3>Montrés côte à côte, deux recalages restent difficiles à départager</h3>
+    <p>En choix A/B, le VLM reçoit les deux candidats ensemble, puis la même paire dans l’autre ordre. On ne compte un succès que s’il choisit le meilleur dans les deux ordres. Sur les 16 paires aux plus grands écarts de TRE, le meilleur, Qwen3.8 (raisonnement moyen), réussit 8 fois. Beaucoup de modèles choisissent simplement toujours le même côté. Nemotron garde le même côté sur 13 paires et ne réussit aucune fois. Gemma est prudent : il annonce souvent une égalité, et reconnaît bien deux candidats identiques (16 sur 16).</p>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">3</div>
+   <div>
+    <h3>Un vrai pli est rarement vu, et parfois confondu avec une simple compression</h3>
+    <p>Une compression rapproche les points en gardant leur ordre ; quand l’ordre s’inverse localement, il y a pli. Sur 22 mosaïques qui traversent un vrai pli produit par pTVreg, quatre modèles sur cinq n’en signalent aucun. Gemma en signale 10, mais lance aussi 19 alertes sur 35 vues sans pli (rapport PDF ; les journaux bruts donnent 20 sur 36, et autant pour Muse). À l’inverse, un motif grossièrement déformé (contrôle extrême) est signalé 16 fois sur 16 par Gemma et MiniCPM : les défauts flagrants sont vus, les défauts réels et locaux non.</p>
+    <figure class="rfig"><img src="recalage/recalage-plis.webp" alt="Témoin, compressions et pli sur la même coupe" loading="lazy"><figcaption>DIR-Lab, cas 9. Même coupe et même zoom. Les compressions ont été appliquées à un vrai CT recalé ; le témoin est le CT avant compression.</figcaption></figure>
+    <details class="msg"><summary>Voir un repli produit par pTVreg</summary><figure class="rfig"><img src="recalage/recalage-pli-ptvreg.webp" alt="Repli réel produit par pTVreg" loading="lazy"><figcaption>Un pli réellement produit par l’algorithme de recalage.</figcaption></figure></details>
+    <div class="scroll" style="margin-top:14px"><table>
+     <thead><tr><th>Signalements « oui », sans raisonnement</th><th style="text-align:right">Sans pli</th><th style="text-align:right">Pli hors coupe</th><th style="text-align:right">Pli traversé</th><th style="text-align:right">Contrôle extrême</th></tr></thead>
+     <tbody>
+      <tr><td>Qwen3.8</td><td class="n">0/35</td><td class="n">0/21</td><td class="n">0/22</td><td class="n">6/16</td></tr>
+      <tr><td>Gemma 4</td><td class="n">19/35</td><td class="n">15/21</td><td class="n"><b>10/22</b></td><td class="n">16/16</td></tr>
+      <tr><td>MiniCPM-V</td><td class="n">1/35</td><td class="n">0/21</td><td class="n">0/22</td><td class="n">16/16</td></tr>
+      <tr><td>Nemotron 3</td><td class="n">0/35</td><td class="n">0/21</td><td class="n">0/22</td><td class="n">13/16</td></tr>
+      <tr><td>Tencent WeMM</td><td class="n">0/35</td><td class="n">0/21</td><td class="n">0/22</td><td class="n">2/16</td></tr>
+     </tbody></table></div>
+    <p class="hint">Sorties de pTVreg, mosaïques de trois coupes des cas de test. Une bonne détection : beaucoup de « oui » dans la colonne « pli traversé », peu dans « sans pli ».</p>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">4</div>
+   <div>
+    <h3>Zoomer sur le pli augmente les signalements… et les fausses alertes</h3>
+    <p>Même coupe, recadrée à 128 mm autour du pli : on donne donc au juge l’endroit à regarder. Qwen3.8 passe de 10 à 128 signalements sur 192 coupes qui traversent un pli. Mais il passe aussi de 1 à 12 sur 32 témoins sans défaut, et de 1 à 20 sur 32 compressions sans pli. Le gain de détection ne vient pas d’une meilleure discrimination.</p>
+    <div>
+     <figure class="rfig"><img src="recalage/recalage-zoom.webp" alt="Plein champ et zoom de 128 mm" loading="lazy"><figcaption>Cas 9, coupe coronale : le témoin et le candidat avec pli, recadrés au même endroit.</figcaption></figure>
+     <figure class="rfig" style="max-width:820px"><img src="recalage/recalage-zoom-resultats.webp" alt="Signalements avant et après zoom" loading="lazy"><figcaption>Part de « oui » avant et après le zoom, sur les plis, les témoins et les compressions sans pli.</figcaption></figure>
+    </div>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">5</div>
+   <div>
+    <h3>La façon de montrer l’image change la réponse</h3>
+    <p>Mêmes coupes, même recalage : changer seulement le codage des couleurs suffit à changer le jugement. En côte à côte, MiniCPM passe de 14 à 46 bons classements sur 122 en passant du gris au RGB multifenêtre, puis retombe à 22 quand on échange simplement les canaux rouge et bleu. Passer de 8 à 32 coupes améliore un modèle et en dégrade un autre.</p>
+    <figure class="rfig"><img src="recalage/recalage-rgb.webp" alt="Quatre représentations d’une même coupe" loading="lazy"><figcaption>DIR-Lab, cas 8. Une même coupe, quatre représentations : gris du projet, gris large, RGB multifenêtre, RGB avec rouge et bleu échangés.</figcaption></figure>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">6</div>
+   <div>
+    <h3>L’information est en partie dans le modèle, mais il ne s’en sert pas</h3>
+    <p>Un second volet, dit mécaniste, lit directement les représentations internes de sept encodeurs visuels avec une petite tête entraînée sur les autres patients. En alignement, une simple corrélation des pixels (0,67 de concordance) fait au moins aussi bien que la meilleure lecture des représentations (0,59). Pour les plis, chez Nemotron, la tête en retrouve 38 sur 47 là où le verdict écrit n’en signale aucun, mais avec 16 fausses alertes sur 32 témoins. Aucun seuil de détection fiable n’a été établi.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="rec-questions" class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <div class="kick">Questions posées lors de la dernière revue</div>
+  <h2>Réponses directes</h2>
+
+  <div class="finding">
+   <div class="fnum">1</div>
+   <div>
+    <h3>S’il ne distingue pas 1,2 et 1,3 mm, distingue-t-il 1 et 5 mm ?</h3>
+    <p><b>Ces données ne permettent pas de le tester directement</b>, et c’est une limite à dire clairement. Les cinq recalages d’un même cas restent proches : le plus grand écart de TRE entre deux d’entre eux est de 2,94 mm, et les huit paires au-delà de 2 mm viennent toutes du cas 8. Sur ces paires, Qwen 4 n’est pas meilleur qu’au hasard en mosaïque (2 sur 8), un peu meilleur avec 16 coupes (5 sur 8).</p>
+    <div class="scroll"><table>
+     <thead><tr><th>Écart de TRE entre les deux recalages</th><th style="text-align:right">Paires</th><th style="text-align:right">Bien classées · mosaïque</th><th style="text-align:right">Bien classées · 16 coupes</th></tr></thead>
+     <tbody>
+      <tr><td>0,05 à 0,25 mm</td><td class="n">42</td><td class="n">18</td><td class="n">27</td></tr>
+      <tr><td>0,25 à 1 mm</td><td class="n">58</td><td class="n">29</td><td class="n">29</td></tr>
+      <tr><td>1 à 2 mm</td><td class="n">14</td><td class="n">7</td><td class="n">4</td></tr>
+      <tr><td>2 à 2,94 mm</td><td class="n">8</td><td class="n">2</td><td class="n">5</td></tr>
+     </tbody></table></div>
+    <p class="hint">Qwen 4 (raisonnement élevé), 122 paires. Les autres paires sont des égalités ou des inversions. Les bornes des classes ont été choisies après coup, pour décrire les résultats.</p>
+    <p>Ce qui s’en rapproche le plus : des <b>déformations grossières</b>, ajoutées volontairement comme contrôles, sont signalées 16 fois sur 16 par Gemma 4 et MiniCPM-V. Et en synthèse, où les écarts sont bien plus grands, la réussite passe de 49 % pour les petits écarts à 94 % pour les grands : un défaut massif est vu, une nuance ne l’est pas.</p>
+   </div>
+  </div>
+
+  <div class="finding">
+   <div class="fnum">2</div>
+   <div>
+    <h3>Tout est-il à jeter ? Ce qui émerge malgré tout</h3>
+    <ul class="pl">
+     <li><b>Les défauts grossiers sont vus</b> : 16 contrôles extrêmes sur 16 signalés par Gemma 4 et MiniCPM-V.</li>
+     <li><b>Le raisonnement aide</b> : avec le mode raisonnement, Gemma 4 passe de 28 à 65 paires bien classées sur 122, MiniCPM-V de 47 à 60, Tencent de 26 à 55.</li>
+     <li><b>Les explications parlent de la bonne chose</b> : elles citent les vaisseaux, le contour du thorax, le médiastin et le décalage rouge/cyan, même si leur précision n’est pas vérifiable.</li>
+     <li><b>L’information existe dans le modèle</b> : une petite tête entraînée sur les représentations internes de Nemotron retrouve 38 plis sur 47, là où sa réponse écrite n’en signale aucun (au prix de 16 fausses alertes sur 32).</li>
+    </ul>
+    <p class="hint">Mais rien de tout cela ne suffit à un contrôle qualité : au mieux 71 paires sur 122 bien classées, et une note qui bouge de 9 points en médiane si l’on change seulement l’ordre des coupes.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>Limites du volet recalage</h2>
+  <div class="cols2" style="margin-top:14px">
+   <div><ul class="pl">
+    <li>Huit patients de test, cinq réglages d’un seul algorithme (pTVreg) : à confirmer sur d’autres acquisitions et d’autres algorithmes.</li>
+    <li>Deux recalages comparés peuvent ne différer que de 0,05 mm de TRE : beaucoup de paires ont des écarts sans portée pratique, et donc difficiles à voir sur l’image.</li>
+    <li>Les mosaïques de trois coupes ratent une partie des plis : un juge ne peut pas signaler ce qu’on ne lui montre pas.</li>
+   </ul></div>
+   <div><ul class="pl">
+    <li>Pas de juge de référence sans image ici : un classement selon le seul réglage de l’algorithme serait un point de comparaison utile.</li>
+    <li>Muse Glimmer et Qwen4 ont été évalués après le rapport PDF : leurs réponses sont dans l’explorateur du recalage, pas dans le rapport.</li>
+    <li>Toutes les réponses et images individuelles sont conservées sur la station du laboratoire.</li>
+   </ul></div>
+  </div>
+  <p style="margin-top:18px"><a class="dlbtn" href="rapport-recalage.pdf" target="_blank" rel="noopener">Lire le rapport complet du volet recalage (PDF, 17 pages)</a></p>
+ </div>
+</section>
+
+</div>
+<div class="tab" id="tab-recexplorer" data-tab="recexplorer">
+<section id="rx" aria-label="Explorateur du recalage">
+ <div class="bar">
+  <div class="wrap">
+   <div class="grp">
+    <label for="rx-case">Cas DIR-Lab</label>
+    <button class="pill sq" id="rx-prev" aria-label="Cas précédent">‹</button>
+    <select id="rx-case"></select>
+    <button class="pill sq" id="rx-next" aria-label="Cas suivant">›</button>
+   </div>
+   <div class="grp" id="rx-plane"><span class="l">Vue</span>
+    <button class="pill" data-v="axial">Axiale</button>
+    <button class="pill" data-v="coronal">Coronale</button>
+   </div>
+   <div class="grp" id="rx-task"><span class="l">Question posée</span>
+    <button class="pill" data-v="m">Alignement · 3 coupes</button>
+    <button class="pill" data-v="s">Alignement · 16 coupes</button>
+    <button class="pill" data-v="a">Choix A/B</button>
+    <button class="pill" data-v="p">Plausibilité · CT seul</button>
+   </div>
+   <div class="grp"><label for="rx-model">Modèle</label><select id="rx-model"></select></div>
+   <div class="grp" id="rx-mode"><span class="l">Raisonnement</span></div>
+  </div>
+ </div>
+ <div class="band" style="padding-bottom:0"><div class="wrap">
+  <div class="kick">Volet 2 · recalage pulmonaire</div>
+  <h2>Explorer les réponses du recalage</h2>
+  <p class="mute" style="max-width:82ch">Les 8 cas de test DIR-Lab, en vue axiale et coronale, avec les cinq recalages pTVreg de chaque cas. Vous voyez exactement les images envoyées au modèle, sa note et sa justification (en anglais, telles quelles), et la vérité qu’il n’a jamais vue : la TRE, c’est-à-dire l’écart moyen sur 300 repères anatomiques, et la présence d’un pli dans le champ de déformation. Les recalages sont rangés du meilleur au moins bon selon la TRE.</p>
+ </div></div>
+ <div class="pane"><div class="wrap" id="rx-view"><p class="loading">Chargement des réponses…</p></div></div>
+</section>
+<div class="rx-lb" id="rx-lb" hidden><button class="pill" id="rx-lb-x" aria-label="Fermer">Fermer ✕</button><div class="rx-lb-in" id="rx-lb-in"></div></div>
+</div>
+<div class="tab" id="tab-methode" data-tab="methode">
+<section id="methode" class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>Comment on a fait</h2>
+  <div class="steps" id="steps"></div>
+  <div class="cols2">
+   <div>
+    <h3 style="margin-bottom:10px">Les cinq sCT de chaque patient</h3>
+    <div class="scroll"><table id="gens"></table></div>
+    <p class="hint">Erreur moyenne sur les 60 patients de test, contre le vrai CT, dans le corps. Notre U-Net a été entraîné en validation croisée : chaque patient est prédit par un U-Net qui ne l’a jamais vu.</p>
+   </div>
+   <div>
+    <h3 style="margin-bottom:10px">Le déroulé, pour ne pas se tromper soi-même</h3>
+    <dl class="gl">
+     <dt>Phase 1</dt><dd>4 affichages, 1 consigne, 7 modèles, 39 patients de validation : choix de l’affichage.</dd>
+     <dt>Phase 2</dt><dd>3 consignes, 7 modèles, 120 patients de validation : choix du modèle et de la consigne.</dd>
+     <dt>Test</dt><dd>La configuration choisie, sur 60 patients jamais regardés, une seule fois. Aucun réglage n’a été fait après.</dd>
+     <dt>Toujours</dt><dd>Le VLM ne voit jamais le vrai CT ni l’erreur. Tout tourne en local, sur une carte RTX 5090.</dd>
+    </dl>
+    <details class="msg"><summary>Les trois consignes, texte intégral</summary><div id="prompts"></div></details>
+   </div>
+  </div>
+  <div class="cols2">
+   <div>
+    <h3 style="margin-bottom:10px">Petit lexique</h3>
+    <dl class="gl">
+     <dt>sCT</dt><dd>Scanner synthétique : un CT calculé à partir de l’IRM par un réseau de neurones.</dd>
+     <dt>VLM</dt><dd>Modèle d’IA qui lit des images et écrit du texte. Ici, des modèles publics, utilisés tels quels.</dd>
+     <dt>HU</dt><dd>Unité des valeurs d’un scanner : air −1000, eau 0, cerveau environ +35, os de +400 à +1000.</dd>
+     <dt>Erreur réelle</dt><dd>Écart moyen, en HU, entre le sCT et le vrai CT, pixel par pixel, sur les 3 coupes montrées (MAE).</dd>
+     <dt>Fenêtre</dt><dd>Plage de HU traduite en niveaux de gris. Large : tout est visible, le cerveau paraît uniforme. Cerveau : 0 à 80 HU, le cerveau est contrasté, l’os est blanc.</dd>
+    </dl>
+   </div>
+   <div>
+    <h3 style="margin-bottom:10px">Les données</h3>
+    <p class="small">SynthRAD 2023, tâche 1, cerveau : 180 patients avec IRM et CT recalés, issus de 3 hôpitaux (A, B, C), données publiques. Les modèles publiés ont peut-être vu une partie des patients de l’hôpital C pendant leur entraînement ; les résultats sans l’hôpital C sont dans le tableau détaillé et ne changent pas la conclusion.</p>
+    <p class="small">Chaque sCT est montré par les mêmes 3 coupes axiales (à 35, 50 et 65 % de la hauteur de la tête), en 512 × 512 pixels, recadrées sur la tête, sans aucun texte dans l’image.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="unet" class="band">
+ <div class="wrap">
+  <h2>Notre U-Net : comment il est fait et entraîné</h2>
+  <div class="unet-top">
+   <div>
+    <p style="max-width:68ch">Deux des cinq sCT de chaque patient viennent de notre propre modèle : un <b>U-Net 2D</b>, le réseau le plus classique pour transformer une image en une autre. Il lit une coupe axiale d’IRM et calcule la coupe de CT correspondante, en HU. Il est entraîné de zéro sur les patients de SynthRAD 2023, sans pré-entraînement ni réseau adverse (GAN) : la version la plus simple qui donne des sCT corrects, maîtrisée de bout en bout.</p>
+    <div class="figs" style="margin-top:16px">
+     <div><b class="num">2,0 M</b><span>paramètres</span></div>
+     <div><b class="num">5</b><span>U-Net, un par groupe de patients</span></div>
+     <div><b class="num">100</b><span>époques, gardées à 50 et à 100</span></div>
+     <div><b class="num">95,6 HU</b><span>d’erreur moyenne, 180 patients (100 époques)</span></div>
+    </div>
+   </div>
+   <figure class="io3">
+    <div class="trip" id="unet-io"></div>
+    <figcaption>Patient 1BA294, coupe du milieu : l’IRM donnée au U-Net, ce qu’il en tire (100 époques, 82 HU d’erreur sur les coupes montrées) et le vrai CT. Cliquez pour agrandir.</figcaption>
+   </figure>
+  </div>
+
+  <h3 style="margin:34px 0 6px">L’architecture</h3>
+  <p class="small mute" style="max-width:80ch">L’image descend quatre fois (chaque fois deux fois plus petite, avec plus de filtres) pour comprendre le contexte : où est le crâne, où sont les sinus. Elle remonte ensuite jusqu’à sa taille d’origine. Les copies directes entre niveaux de même taille rendent au décodeur les contours fins de l’IRM.</p>
+  <div class="arch"><svg viewBox="0 0 960 425" role="img" aria-label="Architecture du U-Net : quatre niveaux de codage de 32 à 128 filtres, un niveau central à 256 filtres, quatre niveaux de décodage, avec des copies directes entre niveaux de même taille"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ar"/></marker><marker id="ah2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ar2"/></marker></defs><line class="sk" x1="133.0" y1="70" x2="819.0" y2="70" marker-end="url(#ah2)"/><line class="sk" x1="225.0" y1="128" x2="727.0" y2="128" marker-end="url(#ah2)"/><line class="sk" x1="321.0" y1="186" x2="631.0" y2="186" marker-end="url(#ah2)"/><line class="sk" x1="417.0" y1="244" x2="535.0" y2="244" marker-end="url(#ah2)"/><rect class="bx" x="111" y="15" width="18" height="110" rx="3"/><rect class="bx bd" x="831" y="15" width="18" height="110" rx="3"/><text class="lb" x="120" y="141" text-anchor="middle">32</text><text class="lb" x="840" y="141" text-anchor="middle">32</text><text class="rs" x="120" y="155" text-anchor="middle">256²</text><text class="rs" x="840" y="155" text-anchor="middle">256²</text><line class="dn" x1="127.0" y1="119.0" x2="200.0" y2="86.0" marker-end="url(#ah)"/><line class="up" x1="760.0" y1="86.0" x2="833.0" y2="119.0" marker-end="url(#ah)"/><rect class="bx" x="203" y="84" width="18" height="88" rx="3"/><rect class="bx bd" x="739" y="84" width="18" height="88" rx="3"/><text class="lb" x="212" y="188" text-anchor="middle">32</text><text class="lb" x="748" y="188" text-anchor="middle">32</text><text class="rs" x="212" y="202" text-anchor="middle">128²</text><text class="rs" x="748" y="202" text-anchor="middle">128²</text><line class="dn" x1="219.0" y1="166.0" x2="288.0" y2="155.0" marker-end="url(#ah)"/><line class="up" x1="672.0" y1="155.0" x2="741.0" y2="166.0" marker-end="url(#ah)"/><rect class="bx" x="291" y="153" width="26" height="66" rx="3"/><rect class="bx bd" x="643" y="153" width="26" height="66" rx="3"/><text class="lb" x="304" y="235" text-anchor="middle">64</text><text class="lb" x="656" y="235" text-anchor="middle">64</text><text class="rs" x="304" y="249" text-anchor="middle">64²</text><text class="rs" x="656" y="249" text-anchor="middle">64²</text><line class="dn" x1="315.0" y1="213.0" x2="376.0" y2="223.0" marker-end="url(#ah)"/><line class="up" x1="584.0" y1="223.0" x2="645.0" y2="213.0" marker-end="url(#ah)"/><rect class="bx" x="379" y="221" width="34" height="46" rx="3"/><rect class="bx bd" x="547" y="221" width="34" height="46" rx="3"/><text class="lb" x="396" y="283" text-anchor="middle">128</text><text class="lb" x="564" y="283" text-anchor="middle">128</text><text class="rs" x="396" y="297" text-anchor="middle">32²</text><text class="rs" x="564" y="297" text-anchor="middle">32²</text><rect class="bx bn" x="459" y="287" width="42" height="30" rx="3"/><text class="lb" x="480" y="333" text-anchor="middle">256</text><text class="rs" x="480" y="347" text-anchor="middle">16²</text><line class="dn" x1="411.0" y1="263.0" x2="456.0" y2="300" marker-end="url(#ah)"/><line class="up" x1="504.0" y1="300" x2="549.0" y2="263.0" marker-end="url(#ah)"/><line class="io" x1="40" y1="70" x2="107.0" y2="70" marker-end="url(#ah)"/><text class="iot" x="38" y="58" text-anchor="start">IRM</text><text class="rs" x="38" y="92" text-anchor="start">1 canal</text><line class="io" x1="853.0" y1="70" x2="914" y2="70" marker-end="url(#ah)"/><text class="iot" x="922" y="58" text-anchor="end">sCT</text><text class="rs" x="922" y="92" text-anchor="end">conv 1×1</text><text class="sk2" x="480" y="62" text-anchor="middle">copie (connexion directe)</text><rect class="bx" x="40" y="374" width="14" height="14" rx="2"/><text class="lg" x="62" y="385" text-anchor="start">2 convolutions 3×3, normalisation, LeakyReLU ; nombre de filtres dessous</text><line class="dn" x1="40" y1="399" x2="56" y2="411" marker-end="url(#ah)"/><text class="lg" x="62" y="411" text-anchor="start">max-pooling : image divisée par 2</text><line class="up" x1="500" y1="411" x2="516" y2="399" marker-end="url(#ah)"/><text class="lg" x="522" y="411" text-anchor="start">déconvolution : image multipliée par 2</text><line class="sk" x1="560" y1="381" x2="580" y2="381"/><text class="lg" x="586" y="385" text-anchor="start">détails fins recopiés du codeur vers le décodeur</text></svg></div>
+  <p class="hint">MONAI <code>BasicUNet</code>, 2 dimensions, 1 canal d’entrée (l’IRM) et 1 canal de sortie (le CT ramené entre 0 et 1). Filtres par niveau : 32, 32, 64, 128, 256, puis 128, 64, 32, 32 en remontant. Normalisation par instance, LeakyReLU (pente 0,1).</p>
+
+  <div class="cols2">
+   <div>
+    <h3 style="margin-bottom:10px">La recette d’entraînement</h3>
+    <dl class="gl">
+     <dt>Préparation</dt><dd>IRM divisée par le 99,5<sup>e</sup> centile mesuré dans le corps, car ses intensités n’ont pas d’unité fixe. CT borné à −1024 / +3000 HU, puis ramené entre 0 et 1.</dd>
+     <dt>Exemples</dt><dd>Une coupe axiale tirée au hasard parmi celles qui contiennent la tête, recadrée au hasard en 256 × 256 pixels, la même zone dans l’IRM et dans le CT.</dd>
+     <dt>Époque</dt><dd>2 000 coupes, par lots de 16 : 125 mises à jour. 100 époques, soit 200 000 coupes vues et 12 500 mises à jour.</dd>
+     <dt>Perte</dt><dd>Erreur absolue moyenne (L1) entre CT prédit et vrai CT, pixel par pixel.</dd>
+     <dt>Optimiseur</dt><dd>Adam, pas d’apprentissage fixe de 2 × 10<sup>−4</sup>. Graine fixée (42 + numéro du groupe) : tout est reproductible.</dd>
+     <dt>Prédiction</dt><dd>Le volume entier, coupe par coupe, sans recadrage (bords complétés jusqu’à un multiple de 16), puis retour en HU et enregistrement en NIfTI avec la géométrie de l’IRM.</dd>
+     <dt>Matériel</dt><dd>Une carte NVIDIA RTX 5090, PyTorch et MONAI : environ 6 min 40 s par U-Net.</dd>
+    </dl>
+   </div>
+   <div>
+    <h3 style="margin-bottom:10px">Validation croisée à 5 groupes</h3>
+    <p class="small">Les 180 patients sont répartis en 5 groupes de 36, avec 12 patients de chaque hôpital par groupe. Le U-Net n° <i>k</i> apprend sur les 144 patients des quatre autres groupes, puis ne prédit que les 36 du groupe <i>k</i>. <b>Aucun sCT n’a été fait par un modèle qui avait vu ce patient.</b></p>
+    <div class="cv" id="cvgrid" aria-label="Schéma de la validation croisée"></div>
+    <p class="hint">Les époques 50 et 100 de chaque U-Net donnent nos deux sCT, de qualité un peu différente. Pendant l’entraînement, l’erreur était suivie sur 6 patients mis de côté, sans qu’aucun choix n’en dépende.</p>
+   </div>
+  </div>
+
+  <h3 style="margin:34px 0 6px">Les courbes d’entraînement</h3>
+  <div class="cols2" style="margin-top:6px">
+   <div>
+    <div class="chart" id="lossc" style="height:320px"></div>
+    <p class="hint">Perte d’entraînement (L1) de chaque U-Net, époque par époque, convertie en HU : erreur moyenne sur les coupes recadrées de 256 × 256, fond d’air compris, donc plus basse que l’erreur mesurée dans le corps. Les premières époques (jusqu’à 600 HU) sont coupées.</p>
+   </div>
+   <div>
+    <p class="small">Les cinq courbes se superposent : l’entraînement se comporte de la même façon quel que soit le groupe de patients mis de côté. La perte chute pendant les 10 premières époques, puis baisse lentement ; à 100 époques elle descend encore un peu, sans palier net.</p>
+    <div class="scroll"><table>
+     <thead><tr><th>U-Net</th><th style="text-align:right">Suivi à 50 ép.</th><th style="text-align:right">Suivi à 100 ép.</th><th style="text-align:right">Durée</th></tr></thead>
+     <tbody id="mont"></tbody></table></div>
+    <p class="hint">Suivi : erreur dans le corps, en HU, sur 6 patients du groupe mis de côté, calculée pendant l’entraînement pour surveiller la courbe. Durée : 100 époques sur la RTX 5090, environ 33 minutes pour les cinq U-Net.</p>
+   </div>
+  </div>
+  <div class="cols2">
+   <div>
+    <h3 style="margin-bottom:10px">Résultat sur les 180 patients</h3>
+    <div class="scroll"><table>
+     <thead><tr><th>sCT</th><th style="text-align:right">Erreur (MAE)</th><th style="text-align:right">PSNR</th><th style="text-align:right">SSIM</th></tr></thead>
+     <tbody>
+      <tr><td><b>U-Net 100 époques</b></td><td class="n"><b>95,6 HU</b></td><td class="n">25,9 dB</td><td class="n">0,82</td></tr>
+      <tr><td><b>U-Net 50 époques</b></td><td class="n">100,9 HU</td><td class="n">25,6 dB</td><td class="n">0,81</td></tr>
+      <tr><td>Li (publié)</td><td class="n">133,6 HU</td><td class="n">23,3 dB</td><td class="n">0,73</td></tr>
+      <tr><td>Fu (publié)</td><td class="n">135,2 HU</td><td class="n">23,1 dB</td><td class="n">0,73</td></tr>
+      <tr><td>Spadea (publié)</td><td class="n">136,2 HU</td><td class="n">23,2 dB</td><td class="n">0,73</td></tr>
+     </tbody></table></div>
+    <p class="hint">Tête entière, dans le masque du corps, définitions du challenge SynthRAD 2023. Erreur plus basse et PSNR, SSIM plus hauts = meilleur. Les modèles publiés sont utilisés tels quels, sans réentraînement sur ces données.</p>
+    <h4 style="font-size:16px;margin:22px 0 10px">Erreur de chaque U-Net, sur les 36 patients qu’il n’a pas vus</h4>
+    <div class="rows" id="folds"></div>
+   </div>
+   <div>
+    <h3 style="margin-bottom:10px">Ce qu’on en pense</h3>
+    <ul class="pl">
+     <li><b>Stable.</b> Les cinq U-Net font tous entre 92 et 98 HU à 100 époques : le résultat ne tient pas à un découpage chanceux. Entre 50 et 100 époques, tous s’améliorent (de 2 à 15 HU).</li>
+     <li><b>Correct, pas à l’état de l’art.</b> Au challenge SynthRAD 2023, l’erreur moyenne des équipes en tâche IRM → CT était de 79 HU (cerveau et bassin confondus), avec des modèles plus lourds. Notre but n’était pas de les battre mais d’avoir des sCT plausibles et bien connus.</li>
+     <li><b>Trop lisse.</b> Une perte L1 pousse le réseau vers une valeur moyenne : le cerveau sort uniforme, les ventricules et les sillons s’estompent. C’est précisément ce que les VLM lui reprochent le plus souvent.</li>
+     <li><b>Coupe par coupe.</b> En 2D, chaque coupe est prédite seule : rien ne garantit la continuité d’une coupe à l’autre.</li>
+     <li><b>Hôpital C plus facile</b> : 84 HU, contre 98 (A) et 104 HU (B).</li>
+    </ul>
+    <h4 style="font-size:16px;margin:18px 0 8px">Pour aller plus loin</h4>
+    <ul class="pl">
+     <li>Donner au réseau les coupes voisines (2,5D) ou passer en 3D.</li>
+     <li>Ajouter une perte de texture (perceptuelle ou adverse) contre le lissage.</li>
+     <li>Augmentations (rotations, intensités) et pas d’apprentissage décroissant ; entraîner plus longtemps : de 50 à 100 époques, les cinq U-Net progressent encore et la perte n’a pas atteint de palier.</li>
+    </ul>
+   </div>
+  </div>
+
+  <h3 style="margin:34px 0 10px">Le code</h3>
+  <div class="cols2" style="margin-top:0">
+   <div>
+    <p class="small">Python, PyTorch et MONAI, dans le dossier <code>Synthesis/sct_generation</code> du dépôt. Une commande par étape, ou tout d’un coup avec <code>bash run_all.sh</code>.</p>
+    <div class="scroll"><table>
+     <tbody>
+      <tr><td><a href="code/config.py" target="_blank" rel="noopener"><code>config.py</code></a></td><td>tous les réglages ci-dessus, au même endroit</td></tr>
+      <tr><td><a href="code/make_split.py" target="_blank" rel="noopener"><code>make_split.py</code></a></td><td>répartit les patients en 5 groupes équilibrés par hôpital</td></tr>
+      <tr><td><a href="code/preprocess.py" target="_blank" rel="noopener"><code>preprocess.py</code></a></td><td>normalise IRM et CT une fois pour toutes (fichiers <code>.npy</code>)</td></tr>
+      <tr><td><a href="code/data.py" target="_blank" rel="noopener"><code>data.py</code></a></td><td>tirage des coupes et recadrage aléatoire</td></tr>
+      <tr><td><a href="code/model.py" target="_blank" rel="noopener"><code>model.py</code></a></td><td>le U-Net et la prédiction d’un volume entier</td></tr>
+      <tr><td><a href="code/train.py" target="_blank" rel="noopener"><code>train.py</code></a></td><td>entraîne les 5 U-Net, reprend tout seul après une coupure</td></tr>
+      <tr><td><a href="code/predict.py" target="_blank" rel="noopener"><code>predict.py</code></a></td><td>chaque patient prédit par le U-Net de son groupe</td></tr>
+      <tr><td><a href="code/metrics.py" target="_blank" rel="noopener"><code>metrics.py</code></a></td><td>MAE, PSNR et SSIM dans le masque du corps</td></tr>
+     </tbody></table></div>
+    <p class="hint">Cliquez un nom de fichier pour lire le code complet.</p>
+    <pre class="code"><span class="cm"># sur la station, dans Synthesis/sct_generation</span>
+uv run python make_split.py
+uv run python preprocess.py
+uv run python train.py --all      <span class="cm"># les 5 U-Net</span>
+uv run python predict.py          <span class="cm"># les sCT, époques 50 et 100</span></pre>
+   </div>
+   <div>
+    <details class="code" open><summary>Le modèle (<code>model.py</code>)</summary>
+<pre class="code"><span class="kw">from</span> monai.networks.nets <span class="kw">import</span> BasicUNet
+
+<span class="kw">def</span> build_model():
+    <span class="kw">return</span> BasicUNet(spatial_dims=2, in_channels=1, out_channels=1,
+                     features=(32, 32, 64, 128, 256, 32))</pre></details>
+    <details class="code"><summary>La normalisation (<code>data.py</code>)</summary>
+<pre class="code"><span class="kw">def</span> normalize_source(source, mask):
+    <span class="cm"># l'IRM n'a pas d'unité fixe : on divise par le 99,5e centile du corps</span>
+    scale = np.percentile(source[mask &gt; 0], 99.5)
+    <span class="kw">return</span> np.clip(source / scale, 0, 1)
+
+<span class="kw">def</span> normalize_ct(ct):
+    <span class="cm"># HU -&gt; [0, 1], sur la plage -1024 / +3000 HU de SynthRAD 2023</span>
+    ct = np.clip(ct, -1024, 3000)
+    <span class="kw">return</span> (ct + 1024) / 4024</pre></details>
+    <details class="code"><summary>La boucle d’entraînement (<code>train.py</code>, simplifiée)</summary>
+<pre class="code">torch.manual_seed(42 + fold)
+model = build_model().to(device)
+optimizer = torch.optim.Adam(model.parameters(), lr=2e-4)
+loss_function = torch.nn.L1Loss()
+loader = DataLoader(SliceDataset(train_ids, slices_per_epoch=2000, patch_size=256),
+                    batch_size=16, num_workers=4)
+
+<span class="kw">for</span> epoch <span class="kw">in</span> range(1, 101):
+    <span class="kw">for</span> source, ct <span class="kw">in</span> loader:
+        loss = loss_function(model(source.to(device)), ct.to(device))
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    <span class="kw">if</span> epoch <span class="kw">in</span> (50, 100):
+        torch.save(model.state_dict(), f<span class="st">"epoch_{epoch:03d}.pt"</span>)</pre></details>
+    <details class="code"><summary>La prédiction d’un volume (<code>model.py</code>)</summary>
+<pre class="code">@torch.no_grad()
+<span class="kw">def</span> predict_volume(model, source, device, batch_size=32):
+    model.eval()
+    depth, height, width = source.shape
+    pad_h, pad_w = -height % 16, -width % 16   <span class="cm"># 4 divisions par 2</span>
+    prediction = np.zeros((depth, height, width), dtype=np.float32)
+    <span class="kw">for</span> start <span class="kw">in</span> range(0, depth, batch_size):
+        batch = np.pad(source[start:start + batch_size], ((0, 0), (0, pad_h), (0, pad_w)))
+        output = model(torch.from_numpy(batch)[:, None].to(device))
+        prediction[start:start + batch_size] = output[:, 0, :height, :width].clamp(0, 1).cpu().numpy()
+    <span class="kw">return</span> prediction                           <span class="cm"># puis to_hu() et NIfTI</span></pre></details>
+   </div>
+  </div>
+ </div>
+</section>
+
+
+
+</div>
+<div class="tab" id="tab-livrables" data-tab="livrables">
+<section class="band">
+ <div class="wrap">
+  <div class="kick">Projet 32 · livraison finale</div>
+  <h2 class="big">Livrables et sources</h2>
+  <div class="scroll" style="margin-top:18px"><table class="livr2">
+   <thead><tr><th>Livrable</th><th>Contenu</th><th>Accès</th></tr></thead>
+   <tbody>
+    <tr><td><b>Ce site</b></td><td>Rapport final des deux volets, explorateurs des réponses (18 795 en synthèse, 6 180 en recalage), méthode, U-Net.</td><td>Vous y êtes · version hors ligne dans le dépôt (<a href="https://github.com/PierreGUTTIEREZ/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/tree/main/Synthesis/report/site_campagne2" target="_blank" rel="noopener"><code>Synthesis/report/site_campagne2</code></a>)</td></tr>
+    <tr><td><b>Présentation de la recette</b></td><td>Diaporama de la soutenance, en ligne, en PDF et en PowerPoint.</td><td><a href="presentation/index.html" target="_blank" rel="noopener">Diaporama</a> · <a href="presentation/presentation_recette.pdf" target="_blank" rel="noopener">PDF</a> · <a href="https://github.com/PierreGUTTIEREZ/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/raw/main/Synthesis/report/site_campagne2/presentation/presentation_recette.pptx" target="_blank" rel="noopener">PowerPoint</a></td></tr>
+    <tr><td><b>Rapport du volet synthèse</b></td><td>Données, U-Net, protocole, choix sur la validation, résultats du test, dose, analyse qualitative, limites (13 pages).</td><td><a href="rapport-synthese.pdf" target="_blank" rel="noopener">PDF</a></td></tr>
+    <tr><td><b>Code du volet synthèse</b></td><td>Génération des sCT (U-Net), banc d’essai, jugement par les VLM, analyse, ce site. Chaque dossier a son README ; tout se relance avec <code>run_all.sh</code>.</td><td id="gh-cell"><a href="https://github.com/PierreGUTTIEREZ/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration" target="_blank" rel="noopener">Dépôt GitHub du projet</a></td></tr>
+    <tr><td><b>Rapport du volet recalage</b></td><td>Méthode, protocole de jugement, résultats détaillés et analyse mécaniste (17 pages).</td><td><a href="rapport-recalage.pdf" target="_blank" rel="noopener">PDF</a></td></tr>
+    <tr><td><b>Code du volet recalage</b></td><td>Scripts de recalage pTVreg et de jugement.</td><td>Notebook de préparation dans le dépôt (<a href="https://github.com/PierreGUTTIEREZ/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/tree/main/recalage" target="_blank" rel="noopener"><code>recalage/</code></a>) ; scripts complets auprès de l’équipe recalage</td></tr>
+    <tr><td><b>Données de résultats</b></td><td>Toutes les notes et explications, avec les métriques : <code>results/v2/judgements.csv</code> et les tableaux d’analyse.</td><td><a href="https://github.com/PierreGUTTIEREZ/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/tree/main/Synthesis/results/v2" target="_blank" rel="noopener">Dossier <code>Synthesis/results/v2</code></a> du dépôt</td></tr>
+   </tbody></table></div>
+
+  <div class="cols2">
+   <div>
+    <h3 style="margin-bottom:10px">Données utilisées</h3>
+    <ul class="pl">
+     <li><b>SynthRAD 2023</b>, tâche 1 cerveau : 180 patients IRM et CT de 3 hôpitaux. <a href="https://doi.org/10.5281/zenodo.7260705" target="_blank" rel="noopener">Zenodo, 10.5281/zenodo.7260705</a>, licence <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.fr" target="_blank" rel="noopener">CC BY-NC 4.0</a>.</li>
+     <li><b>DIR-Lab 4DCT</b> : 10 cas thoraciques inspiration et expiration, 300 repères par cas. Castillo et coll., <i>Physics in Medicine &amp; Biology</i> 2009, 54, 1849–1870 (<a href="https://pubmed.ncbi.nlm.nih.gov/19265208/" target="_blank" rel="noopener">PubMed</a>) et 2010 (<a href="https://doi.org/10.1088/0031-9155/55/1/018" target="_blank" rel="noopener">DOI</a>).</li>
+    </ul>
+   </div>
+   <div>
+    <h3 style="margin-bottom:10px">Méthodes et outils</h3>
+    <ul class="pl">
+     <li><b>pTVreg</b>, recalage déformable : Vishnevskiy et coll., <i>IEEE TMI</i> 2017 (<a href="https://doi.org/10.1109/TMI.2016.2610583" target="_blank" rel="noopener">DOI</a>).</li>
+     <li><b>Générateurs publiés</b> Li, Fu et Spadea : modèles FedSynthCT-Brain, utilisés tels quels.</li>
+     <li><b>U-Net</b> : MONAI <code>BasicUNet</code>, PyTorch. <b>VLM</b> : servis en local par Ollama sur une RTX 5090, sans aucune donnée envoyée à l’extérieur.</li>
+    </ul>
+   </div>
+  </div>
+  <p class="hint" style="margin-top:20px">Étude exploratoire menée à IMT Atlantique avec le LaTIM. Ces essais ne constituent pas une validation clinique.</p>
+ </div>
+</section>
+
+</div>
+</main>
+<footer class="band" style="padding-block:24px">
+ <div class="wrap">Projet 32 · LaTIM / IMT Atlantique · décembre 2026 · Données publiques SynthRAD 2023 (synthèse) et DIR-Lab (recalage) · Tous les modèles tournent en local · Réponses des modèles en anglais, reproduites telles quelles.</div>
+</footer>
+
+<div id="lb" hidden role="dialog" aria-modal="true" aria-label="Image agrandie">
+ <div class="lt"><div class="cap" id="lbcap"></div><button class="x" id="lbx" aria-label="Fermer">×</button></div>
+ <div class="stage"><div class="big" id="lbbig"></div></div>
+ <div class="ctrl" id="lbctrl"></div>
+</div>
+
+<script type="application/json" id="idx">{"models":[{"id":"gemma4:31b","name":"Gemma 4 31B","org":"Google","pairs":0.862,"pairs_lo":0.812,"pairs_hi":0.904,"rho":0.544,"rho_lo":0.442,"rho_hi":0.639,"glob":0.318,"auroc":0.664,"mean":27.0,"std":21.0},{"id":"qwen3.8:27b","name":"Qwen 3.8 27B","org":"Alibaba","pairs":0.701,"pairs_lo":0.63,"pairs_hi":0.767,"rho":0.271,"rho_lo":0.141,"rho_hi":0.396,"glob":0.05,"auroc":0.528,"mean":48.0,"std":13.0},{"id":"qwen3.6:35b-a3b","name":"Qwen 3.6 35B-A3B","org":"Alibaba","pairs":0.645,"pairs_lo":0.577,"pairs_hi":0.709,"rho":0.254,"rho_lo":0.126,"rho_hi":0.373,"glob":0.191,"auroc":0.556,"mean":25.0,"std":11.0},{"id":"nemotron3:33b","name":"Nemotron 3 Nano Omni","org":"NVIDIA","pairs":0.638,"pairs_lo":0.573,"pairs_hi":0.701,"rho":0.221,"rho_lo":0.104,"rho_hi":0.343,"glob":0.155,"auroc":0.556,"mean":57.0,"std":18.0},{"id":"qwen3-vl:32b","name":"Qwen3-VL 32B","org":"Alibaba","pairs":0.661,"pairs_lo":0.586,"pairs_hi":0.733,"rho":0.21,"rho_lo":0.086,"rho_hi":0.329,"glob":0.162,"auroc":0.598,"mean":59.0,"std":15.0},{"id":"qwen3-vl:30b","name":"Qwen3-VL 30B-A3B","org":"Alibaba","pairs":0.542,"pairs_lo":0.474,"pairs_hi":0.605,"rho":0.09,"rho_lo":-0.035,"rho_hi":0.205,"glob":0.006,"auroc":0.472,"mean":63.0,"std":9.0},{"id":"medgemma:27b","name":"MedGemma 27B","org":"Google, médical","pairs":0.523,"pairs_lo":0.476,"pairs_hi":0.567,"rho":0.05,"rho_lo":-0.062,"rho_hi":0.151,"glob":0.05,"auroc":0.514,"mean":66.0,"std":4.0}],"prompts":[{"id":"mri_consistency_v1","name":"Cohérence avec l’IRM","desc":"Vérifier, coupe par coupe, que chaque structure du CT est là où l’IRM la montre."},{"id":"checklist_v1","name":"Région par région","desc":"Passer en revue crâne, cerveau, ventricules, sinus, tissus mous, artefacts."},{"id":"quality_v1","name":"Qualité globale","desc":"Juger la qualité générale, défauts subtils compris, comme un radiologue."}],"prompt_text":{"0|0":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, wide window (-1000 to +1000 HU), lower slice.\nImage 5: generated CT, wide window (-1000 to +1000 HU), middle slice.\nImage 6: generated CT, wide window (-1000 to +1000 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI, and must describe exactly the same anatomy. Check, slice by slice, whether the generated CT is consistent with the MRI: skull and bone where the MRI shows them, with a realistic density and thickness; dark air in the sinuses, mastoid cells and airways wherever the MRI shows air; ventricles and other fluid spaces with the same size, shape and position as on the MRI; brain and soft tissue boundaries that follow the MRI. Also note any artifact. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","0|1":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, brain window (0 to 80 HU), lower slice.\nImage 5: generated CT, brain window (0 to 80 HU), middle slice.\nImage 6: generated CT, brain window (0 to 80 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI, and must describe exactly the same anatomy. Check, slice by slice, whether the generated CT is consistent with the MRI: skull and bone where the MRI shows them, with a realistic density and thickness; dark air in the sinuses, mastoid cells and airways wherever the MRI shows air; ventricles and other fluid spaces with the same size, shape and position as on the MRI; brain and soft tissue boundaries that follow the MRI. Also note any artifact. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","0|2":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), lower slice.\nImage 5: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), middle slice.\nImage 6: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI, and must describe exactly the same anatomy. Check, slice by slice, whether the generated CT is consistent with the MRI: skull and bone where the MRI shows them, with a realistic density and thickness; dark air in the sinuses, mastoid cells and airways wherever the MRI shows air; ventricles and other fluid spaces with the same size, shape and position as on the MRI; brain and soft tissue boundaries that follow the MRI. Also note any artifact. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","0|3":"You are given 9 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, brain window (0 to 80 HU), lower slice.\nImage 5: generated CT, brain window (0 to 80 HU), middle slice.\nImage 6: generated CT, brain window (0 to 80 HU), upper slice.\nImage 7: generated CT, bone window (-500 to +1300 HU), lower slice.\nImage 8: generated CT, bone window (-500 to +1300 HU), middle slice.\nImage 9: generated CT, bone window (-500 to +1300 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI, and must describe exactly the same anatomy. Check, slice by slice, whether the generated CT is consistent with the MRI: skull and bone where the MRI shows them, with a realistic density and thickness; dark air in the sinuses, mastoid cells and airways wherever the MRI shows air; ventricles and other fluid spaces with the same size, shape and position as on the MRI; brain and soft tissue boundaries that follow the MRI. Also note any artifact. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","1|0":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, wide window (-1000 to +1000 HU), lower slice.\nImage 5: generated CT, wide window (-1000 to +1000 HU), middle slice.\nImage 6: generated CT, wide window (-1000 to +1000 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI. Check each region in turn: (1) skull: continuous cortical bone, realistic thickness and brightness; (2) brain: homogeneous soft-tissue density, plausible grey and white matter, sulci; (3) ventricles and cerebrospinal fluid: dark, with the right size and shape, matching the MRI; (4) sinuses and airways: dark air where the MRI shows it; (5) scalp and soft tissue; (6) artifacts: noise, stripes, checkerboard patterns, blur. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","1|1":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, brain window (0 to 80 HU), lower slice.\nImage 5: generated CT, brain window (0 to 80 HU), middle slice.\nImage 6: generated CT, brain window (0 to 80 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI. Check each region in turn: (1) skull: continuous cortical bone, realistic thickness and brightness; (2) brain: homogeneous soft-tissue density, plausible grey and white matter, sulci; (3) ventricles and cerebrospinal fluid: dark, with the right size and shape, matching the MRI; (4) sinuses and airways: dark air where the MRI shows it; (5) scalp and soft tissue; (6) artifacts: noise, stripes, checkerboard patterns, blur. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","1|2":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), lower slice.\nImage 5: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), middle slice.\nImage 6: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI. Check each region in turn: (1) skull: continuous cortical bone, realistic thickness and brightness; (2) brain: homogeneous soft-tissue density, plausible grey and white matter, sulci; (3) ventricles and cerebrospinal fluid: dark, with the right size and shape, matching the MRI; (4) sinuses and airways: dark air where the MRI shows it; (5) scalp and soft tissue; (6) artifacts: noise, stripes, checkerboard patterns, blur. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","1|3":"You are given 9 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, brain window (0 to 80 HU), lower slice.\nImage 5: generated CT, brain window (0 to 80 HU), middle slice.\nImage 6: generated CT, brain window (0 to 80 HU), upper slice.\nImage 7: generated CT, bone window (-500 to +1300 HU), lower slice.\nImage 8: generated CT, bone window (-500 to +1300 HU), middle slice.\nImage 9: generated CT, bone window (-500 to +1300 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI. Check each region in turn: (1) skull: continuous cortical bone, realistic thickness and brightness; (2) brain: homogeneous soft-tissue density, plausible grey and white matter, sulci; (3) ventricles and cerebrospinal fluid: dark, with the right size and shape, matching the MRI; (4) sinuses and airways: dark air where the MRI shows it; (5) scalp and soft tissue; (6) artifacts: noise, stripes, checkerboard patterns, blur. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","2|0":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, wide window (-1000 to +1000 HU), lower slice.\nImage 5: generated CT, wide window (-1000 to +1000 HU), middle slice.\nImage 6: generated CT, wide window (-1000 to +1000 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI. Examine it carefully, as a radiologist would, comparing it with what a real head CT looks like and with the anatomy visible on the MRI. Look for subtle defects as well as obvious ones: blur or loss of fine detail, unrealistic noise or texture, checkerboard or stripe patterns, wrong densities (bone too dark, brain too bright or too dark, air not dark enough), missing, duplicated or distorted structures, and anatomy that does not match the MRI. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","2|1":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, brain window (0 to 80 HU), lower slice.\nImage 5: generated CT, brain window (0 to 80 HU), middle slice.\nImage 6: generated CT, brain window (0 to 80 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI. Examine it carefully, as a radiologist would, comparing it with what a real head CT looks like and with the anatomy visible on the MRI. Look for subtle defects as well as obvious ones: blur or loss of fine detail, unrealistic noise or texture, checkerboard or stripe patterns, wrong densities (bone too dark, brain too bright or too dark, air not dark enough), missing, duplicated or distorted structures, and anatomy that does not match the MRI. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","2|2":"You are given 6 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), lower slice.\nImage 5: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), middle slice.\nImage 6: generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI. Examine it carefully, as a radiologist would, comparing it with what a real head CT looks like and with the anatomy visible on the MRI. Look for subtle defects as well as obvious ones: blur or loss of fine detail, unrealistic noise or texture, checkerboard or stripe patterns, wrong densities (bone too dark, brain too bright or too dark, air not dark enough), missing, duplicated or distorted structures, and anatomy that does not match the MRI. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.","2|3":"You are given 9 images of the same patient's head, in this order:\nImage 1: MRI, lower slice.\nImage 2: MRI, middle slice.\nImage 3: MRI, upper slice.\nImage 4: generated CT, brain window (0 to 80 HU), lower slice.\nImage 5: generated CT, brain window (0 to 80 HU), middle slice.\nImage 6: generated CT, brain window (0 to 80 HU), upper slice.\nImage 7: generated CT, bone window (-500 to +1300 HU), lower slice.\nImage 8: generated CT, bone window (-500 to +1300 HU), middle slice.\nImage 9: generated CT, bone window (-500 to +1300 HU), upper slice.\n\nThe generated CT was produced by an AI model from this MRI. Examine it carefully, as a radiologist would, comparing it with what a real head CT looks like and with the anatomy visible on the MRI. Look for subtle defects as well as obvious ones: blur or loss of fine detail, unrealistic noise or texture, checkerboard or stripe patterns, wrong densities (bone too dark, brain too bright or too dark, air not dark enough), missing, duplicated or distorted structures, and anatomy that does not match the MRI. First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable."},"displays":[{"id":"large","name":"Large","desc":"Fenêtre −1000 à +1000 HU","views":["large"],"labels":["MRI, lower slice","MRI, middle slice","MRI, upper slice","generated CT, wide window (-1000 to +1000 HU), lower slice","generated CT, wide window (-1000 to +1000 HU), middle slice","generated CT, wide window (-1000 to +1000 HU), upper slice"]},{"id":"cerveau","name":"Cerveau","desc":"Fenêtre 0 à 80 HU","views":["cerveau"],"labels":["MRI, lower slice","MRI, middle slice","MRI, upper slice","generated CT, brain window (0 to 80 HU), lower slice","generated CT, brain window (0 to 80 HU), middle slice","generated CT, brain window (0 to 80 HU), upper slice"]},{"id":"3canaux","name":"3 canaux","desc":"Trois fenêtres dans les trois couleurs","views":["3canaux"],"labels":["MRI, lower slice","MRI, middle slice","MRI, upper slice","generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), lower slice","generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), middle slice","generated CT, three windows stacked in the three image channels (red: -1024 to +1024 HU, green: -135 to +215 HU, blue: 0 to 80 HU), upper slice"]},{"id":"cerveau_os","name":"Cerveau + os","desc":"Fenêtre cerveau puis fenêtre os (9 images)","views":["cerveau","os"],"labels":["MRI, lower slice","MRI, middle slice","MRI, upper slice","generated CT, brain window (0 to 80 HU), lower slice","generated CT, brain window (0 to 80 HU), middle slice","generated CT, brain window (0 to 80 HU), upper slice","generated CT, bone window (-500 to +1300 HU), lower slice","generated CT, bone window (-500 to +1300 HU), middle slice","generated CT, bone window (-500 to +1300 HU), upper slice"]}],"gens":[{"id":"unet_cv/epoch_050","name":"U-Net 50 époques","fam":"unet","mae_s":91.3,"mae_v":102.2},{"id":"unet_cv/epoch_100","name":"U-Net 100 époques","fam":"unet","mae_s":86.4,"mae_v":96.3},{"id":"fedsynth/li","name":"Li","fam":"fed","mae_s":119.5,"mae_v":136.3},{"id":"fedsynth/fu","name":"Fu","fam":"fed","mae_s":121.0,"mae_v":137.8},{"id":"fedsynth/spadea","name":"Spadea","fam":"fed","mae_s":123.0,"mae_v":138.9}],"patients":[["1BA001","A","test",0,0],["1BA005","A","val",1,0],["1BA012","A","val",0,0],["1BA014","A","val",0,0],["1BA022","A","test",0,0],["1BA032","A","val",0,0],["1BA040","A","val",0,1],["1BA054","A","val",0,1],["1BA058","A","val",1,1],["1BA075","A","val",0,1],["1BA076","A","test",0,1],["1BA082","A","val",0,1],["1BA085","A","test",0,2],["1BA091","A","val",1,2],["1BA097","A","val",1,2],["1BA100","A","val",1,2],["1BA103","A","val",1,2],["1BA105","A","val",0,2],["1BA111","A","test",0,3],["1BA116","A","val",1,3],["1BA125","A","val",0,3],["1BA131","A","val",0,3],["1BA141","A","test",0,3],["1BA143","A","val",0,3],["1BA151","A","test",0,4],["1BA158","A","test",0,4],["1BA159","A","test",0,4],["1BA164","A","val",1,4],["1BA172","A","test",0,4],["1BA175","A","test",0,4],["1BA184","A","val",0,5],["1BA185","A","val",1,5],["1BA189","A","val",0,5],["1BA201","A","val",1,5],["1BA206","A","val",0,5],["1BA220","A","test",0,5],["1BA222","A","val",0,6],["1BA227","A","val",0,6],["1BA234","A","val",0,6],["1BA239","A","test",0,6],["1BA247","A","val",1,6],["1BA253","A","test",0,6],["1BA256","A","test",0,7],["1BA260","A","val",0,7],["1BA266","A","test",0,7],["1BA278","A","val",0,7],["1BA288","A","val",0,7],["1BA292","A","val",0,7],["1BA294","A","test",0,8],["1BA300","A","val",0,8],["1BA305","A","test",0,8],["1BA307","A","val",0,8],["1BA325","A","test",0,8],["1BA328","A","val",0,8],["1BA336","A","val",0,9],["1BA345","A","val",0,9],["1BA358","A","val",1,9],["1BA359","A","val",1,9],["1BA368","A","val",0,9],["1BA379","A","test",0,9],["1BB002","B","val",0,10],["1BB003","B","test",0,10],["1BB005","B","val",0,10],["1BB006","B","val",0,10],["1BB007","B","val",0,10],["1BB008","B","val",0,10],["1BB011","B","val",1,11],["1BB016","B","test",0,11],["1BB017","B","test",0,11],["1BB026","B","val",0,11],["1BB028","B","val",0,11],["1BB030","B","val",0,11],["1BB031","B","val",1,12],["1BB033","B","test",0,12],["1BB034","B","val",0,12],["1BB039","B","test",0,12],["1BB041","B","val",1,12],["1BB043","B","val",0,12],["1BB044","B","val",1,13],["1BB048","B","val",0,13],["1BB049","B","test",0,13],["1BB050","B","test",0,13],["1BB051","B","test",0,13],["1BB052","B","val",0,13],["1BB059","B","val",0,14],["1BB062","B","val",0,14],["1BB066","B","test",0,14],["1BB071","B","val",1,14],["1BB072","B","val",1,14],["1BB073","B","val",0,14],["1BB075","B","val",0,15],["1BB076","B","val",1,15],["1BB079","B","test",0,15],["1BB082","B","val",0,15],["1BB083","B","test",0,15],["1BB085","B","val",0,15],["1BB090","B","val",1,16],["1BB091","B","test",0,16],["1BB095","B","test",0,16],["1BB096","B","val",1,16],["1BB098","B","val",1,16],["1BB099","B","test",0,16],["1BB100","B","val",0,17],["1BB102","B","val",0,17],["1BB109","B","test",0,17],["1BB111","B","val",0,17],["1BB145","B","val",1,17],["1BB151","B","val",0,17],["1BB152","B","val",1,18],["1BB171","B","val",1,18],["1BB173","B","test",0,18],["1BB175","B","test",0,18],["1BB177","B","test",0,18],["1BB179","B","val",0,18],["1BB182","B","val",0,19],["1BB184","B","val",0,19],["1BB189","B","val",0,19],["1BB198","B","test",0,19],["1BB200","B","val",0,19],["1BB205","B","test",0,19],["1BC001","C","test",0,20],["1BC004","C","val",0,20],["1BC006","C","val",0,20],["1BC007","C","val",0,20],["1BC008","C","test",0,20],["1BC009","C","val",0,20],["1BC010","C","val",0,21],["1BC014","C","val",0,21],["1BC017","C","val",0,21],["1BC019","C","val",0,21],["1BC020","C","val",0,21],["1BC021","C","val",1,21],["1BC022","C","val",1,22],["1BC023","C","test",0,22],["1BC025","C","val",1,22],["1BC027","C","val",0,22],["1BC028","C","val",0,22],["1BC031","C","test",0,22],["1BC034","C","val",0,23],["1BC035","C","val",0,23],["1BC036","C","test",0,23],["1BC037","C","test",0,23],["1BC038","C","val",0,23],["1BC039","C","val",0,23],["1BC041","C","test",0,24],["1BC046","C","val",1,24],["1BC047","C","val",1,24],["1BC048","C","val",1,24],["1BC049","C","test",0,24],["1BC050","C","test",0,24],["1BC051","C","test",0,25],["1BC052","C","val",0,25],["1BC053","C","val",0,25],["1BC054","C","test",0,25],["1BC056","C","val",1,25],["1BC058","C","val",0,25],["1BC062","C","test",0,26],["1BC063","C","val",0,26],["1BC064","C","val",0,26],["1BC065","C","val",1,26],["1BC066","C","val",0,26],["1BC067","C","test",0,26],["1BC068","C","test",0,27],["1BC070","C","val",1,27],["1BC073","C","test",0,27],["1BC074","C","test",0,27],["1BC075","C","val",1,27],["1BC076","C","val",0,27],["1BC077","C","test",0,28],["1BC080","C","val",1,28],["1BC081","C","test",0,28],["1BC082","C","val",0,28],["1BC083","C","val",1,28],["1BC084","C","val",0,28],["1BC085","C","val",1,29],["1BC086","C","val",0,29],["1BC087","C","test",0,29],["1BC088","C","val",0,29],["1BC090","C","test",0,29],["1BC094","C","val",0,29]],"baseline":{"pairs":0.956,"rho":0.765,"rho_lo":0.673,"rho_hi":0.848},"centers":{"gemma4:31b":[0.58,0.46,0.59,0.52],"qwen3.8:27b":[0.46,0.15,0.21,0.3],"qwen3.6:35b-a3b":[0.27,0.2,0.29,0.24],"nemotron3:33b":[0.28,0.15,0.24,0.21],"qwen3-vl:32b":[0.35,0.19,0.09,0.27],"qwen3-vl:30b":[0.25,0.04,-0.02,0.14],"medgemma:27b":[0.02,0.05,0.08,0.03]},"scatter":[["1BA001",0,91.9,90],["1BA001",1,86.4,30],["1BA001",2,126.5,20],["1BA001",3,133.8,15],["1BA001",4,131.6,15],["1BA022",0,87.2,65],["1BA022",1,86.3,85],["1BA022",2,152.5,20],["1BA022",3,161.1,15],["1BA022",4,159.5,10],["1BA076",0,102.7,10],["1BA076",1,93.5,30],["1BA076",2,143.7,15],["1BA076",3,145.8,10],["1BA076",4,149.4,10],["1BA085",0,112.8,40],["1BA085",1,93.8,60],["1BA085",2,156.3,10],["1BA085",3,155.8,10],["1BA085",4,156.9,10],["1BA111",0,110.0,50],["1BA111",1,92.3,10],["1BA111",2,148.4,10],["1BA111",3,151.8,10],["1BA111",4,149.0,10],["1BA141",0,167.4,60],["1BA141",1,161.9,10],["1BA141",2,115.1,10],["1BA141",3,120.8,10],["1BA141",4,123.7,20],["1BA151",0,122.0,75],["1BA151",1,100.8,45],["1BA151",2,165.4,10],["1BA151",3,172.3,30],["1BA151",4,173.0,10],["1BA158",0,88.6,20],["1BA158",1,92.1,20],["1BA158",2,154.1,15],["1BA158",3,161.7,10],["1BA158",4,163.4,15],["1BA159",0,87.4,50],["1BA159",1,84.4,40],["1BA159",2,129.3,15],["1BA159",3,126.0,10],["1BA159",4,128.1,10],["1BA172",0,83.7,85],["1BA172",1,78.3,40],["1BA172",2,117.9,10],["1BA172",3,122.3,10],["1BA172",4,126.8,10],["1BA175",0,112.0,40],["1BA175",1,89.3,40],["1BA175",2,139.8,10],["1BA175",3,142.0,15],["1BA175",4,142.6,30],["1BA220",0,112.0,10],["1BA220",1,103.6,50],["1BA220",2,139.1,15],["1BA220",3,134.8,10],["1BA220",4,136.3,30],["1BA239",0,91.0,40],["1BA239",1,88.7,40],["1BA239",2,134.5,10],["1BA239",3,144.8,20],["1BA239",4,140.3,10],["1BA253",0,91.6,20],["1BA253",1,90.6,65],["1BA253",2,126.2,10],["1BA253",3,132.1,10],["1BA253",4,134.4,25],["1BA256",0,83.2,40],["1BA256",1,79.5,30],["1BA256",2,142.1,20],["1BA256",3,151.4,15],["1BA256",4,153.1,20],["1BA266",0,80.6,40],["1BA266",1,74.5,30],["1BA266",2,131.7,10],["1BA266",3,141.0,10],["1BA266",4,139.2,10],["1BA294",0,86.6,15],["1BA294",1,81.6,85],["1BA294",2,133.2,15],["1BA294",3,145.4,10],["1BA294",4,143.0,10],["1BA305",0,96.1,10],["1BA305",1,91.6,10],["1BA305",2,142.7,10],["1BA305",3,153.7,10],["1BA305",4,147.2,10],["1BA325",0,108.5,20],["1BA325",1,101.2,40],["1BA325",2,129.2,15],["1BA325",3,130.8,10],["1BA325",4,132.9,10],["1BA379",0,109.4,82],["1BA379",1,103.3,85],["1BA379",2,176.4,10],["1BA379",3,180.8,30],["1BA379",4,188.7,30],["1BB003",0,129.8,30],["1BB003",1,112.2,30],["1BB003",2,123.1,15],["1BB003",3,124.2,10],["1BB003",4,121.0,15],["1BB016",0,84.4,60],["1BB016",1,90.6,60],["1BB016",2,89.7,20],["1BB016",3,85.7,10],["1BB016",4,91.2,20],["1BB017",0,102.4,65],["1BB017",1,101.3,85],["1BB017",2,132.1,15],["1BB017",3,130.1,10],["1BB017",4,134.4,20],["1BB033",0,95.2,60],["1BB033",1,80.4,40],["1BB033",2,108.0,10],["1BB033",3,115.6,40],["1BB033",4,106.6,10],["1BB039",0,85.2,25],["1BB039",1,89.6,20],["1BB039",2,101.4,10],["1BB039",3,106.4,10],["1BB039",4,104.2,10],["1BB049",0,91.9,40],["1BB049",1,91.8,50],["1BB049",2,121.8,10],["1BB049",3,130.1,10],["1BB049",4,125.7,65],["1BB050",0,91.0,60],["1BB050",1,86.5,60],["1BB050",2,102.3,10],["1BB050",3,102.5,10],["1BB050",4,103.7,10],["1BB051",0,120.4,50],["1BB051",1,119.9,40],["1BB051",2,124.2,10],["1BB051",3,125.8,20],["1BB051",4,131.0,15],["1BB066",0,113.8,60],["1BB066",1,113.3,40],["1BB066",2,94.6,10],["1BB066",3,98.9,10],["1BB066",4,99.9,60],["1BB079",0,83.4,30],["1BB079",1,81.3,75],["1BB079",2,104.4,15],["1BB079",3,106.0,15],["1BB079",4,105.3,15],["1BB083",0,99.5,65],["1BB083",1,94.6,45],["1BB083",2,139.4,10],["1BB083",3,130.3,15],["1BB083",4,133.7,15],["1BB091",0,82.8,65],["1BB091",1,79.1,40],["1BB091",2,96.1,10],["1BB091",3,97.6,15],["1BB091",4,92.1,15],["1BB095",0,103.5,60],["1BB095",1,101.4,40],["1BB095",2,131.5,15],["1BB095",3,132.2,15],["1BB095",4,128.0,10],["1BB099",0,83.8,20],["1BB099",1,78.0,30],["1BB099",2,99.7,10],["1BB099",3,106.1,10],["1BB099",4,105.3,10],["1BB109",0,97.3,80],["1BB109",1,94.7,75],["1BB109",2,118.1,20],["1BB109",3,125.2,20],["1BB109",4,125.3,15],["1BB173",0,115.7,50],["1BB173",1,117.0,20],["1BB173",2,106.1,15],["1BB173",3,107.1,15],["1BB173",4,102.6,30],["1BB175",0,126.2,55],["1BB175",1,102.9,50],["1BB175",2,118.2,10],["1BB175",3,120.9,20],["1BB175",4,123.8,10],["1BB177",0,98.3,10],["1BB177",1,97.5,40],["1BB177",2,113.8,10],["1BB177",3,120.0,20],["1BB177",4,118.0,10],["1BB198",0,74.0,80],["1BB198",1,71.8,40],["1BB198",2,90.4,15],["1BB198",3,95.0,10],["1BB198",4,93.2,20],["1BB205",0,122.4,75],["1BB205",1,101.7,50],["1BB205",2,123.2,10],["1BB205",3,129.2,15],["1BB205",4,124.2,10],["1BC001",0,71.6,40],["1BC001",1,70.5,20],["1BC001",2,101.1,15],["1BC001",3,92.4,10],["1BC001",4,106.2,10],["1BC008",0,52.8,10],["1BC008",1,52.0,30],["1BC008",2,73.4,0],["1BC008",3,71.1,10],["1BC008",4,76.2,10],["1BC023",0,64.1,65],["1BC023",1,60.2,40],["1BC023",2,79.2,10],["1BC023",3,75.9,40],["1BC023",4,85.0,20],["1BC031",0,76.9,45],["1BC031",1,74.9,40],["1BC031",2,95.8,15],["1BC031",3,91.9,40],["1BC031",4,98.4,10],["1BC036",0,49.1,10],["1BC036",1,49.4,10],["1BC036",2,74.8,10],["1BC036",3,72.1,10],["1BC036",4,77.0,10],["1BC037",0,64.1,10],["1BC037",1,63.5,10],["1BC037",2,74.0,10],["1BC037",3,70.4,10],["1BC037",4,72.4,30],["1BC041",0,68.4,20],["1BC041",1,68.8,10],["1BC041",2,93.9,10],["1BC041",3,103.5,10],["1BC041",4,99.2,10],["1BC049",0,72.3,85],["1BC049",1,68.2,90],["1BC049",2,111.1,15],["1BC049",3,104.7,15],["1BC049",4,110.5,10],["1BC050",0,64.0,10],["1BC050",1,65.3,20],["1BC050",2,91.7,10],["1BC050",3,86.1,10],["1BC050",4,88.2,10],["1BC051",0,92.5,50],["1BC051",1,88.3,20],["1BC051",2,117.1,15],["1BC051",3,114.4,20],["1BC051",4,122.5,40],["1BC054",0,77.5,40],["1BC054",1,76.2,65],["1BC054",2,189.9,10],["1BC054",3,184.5,20],["1BC054",4,206.5,10],["1BC062",0,60.8,40],["1BC062",1,60.5,55],["1BC062",2,79.5,20],["1BC062",3,78.4,10],["1BC062",4,79.5,10],["1BC067",0,77.6,30],["1BC067",1,76.4,30],["1BC067",2,105.0,10],["1BC067",3,99.6,10],["1BC067",4,104.4,15],["1BC068",0,89.5,65],["1BC068",1,84.7,50],["1BC068",2,94.3,10],["1BC068",3,92.8,20],["1BC068",4,92.8,80],["1BC073",0,69.5,65],["1BC073",1,69.3,60],["1BC073",2,171.9,15],["1BC073",3,172.2,40],["1BC073",4,184.8,30],["1BC074",0,71.8,60],["1BC074",1,67.2,20],["1BC074",2,87.3,15],["1BC074",3,83.7,10],["1BC074",4,87.8,15],["1BC077",0,78.9,65],["1BC077",1,74.7,50],["1BC077",2,107.3,20],["1BC077",3,97.4,30],["1BC077",4,102.3,45],["1BC081",0,80.6,60],["1BC081",1,78.2,40],["1BC081",2,163.6,20],["1BC081",3,166.1,20],["1BC081",4,175.4,15],["1BC087",0,74.9,60],["1BC087",1,77.0,50],["1BC087",2,112.2,10],["1BC087",3,103.9,20],["1BC087",4,115.0,20],["1BC090",0,95.4,40],["1BC090",1,79.6,40],["1BC090",2,102.9,15],["1BC090",3,101.9,10],["1BC090",4,109.8,10]],"pairs":{"cross":[0.856,360],"unet":[0.442,60],"fed":[0.483,180]},"choice":{"displays_gemma":{"large":0.54,"cerveau":0.39,"3canaux":0.42,"cerveau_os":0.57},"displays_mean":{"large":0.22,"3canaux":0.19,"cerveau":0.18,"cerveau_os":0.17},"prompts_gemma":{"mri_consistency_v1":0.61,"checklist_v1":0.57,"quality_v1":0.44}},"n_judgements":18795}</script>
+<script>
+{
+const I = JSON.parse(document.getElementById('idx').textContent);
+const G = I.gens, M = I.models, P = I.prompts, D = I.displays;
+const PL = I.patients.map(r => ({id: r[0], c: r[1], s: r[2], p1: r[3], ch: r[4]}));
+const PAT = new Map(PL.map(p => [p.id, p]));
+const ORDER = PL.slice().sort((a, b) => (a.s === b.s ? a.id.localeCompare(b.id) : a.s === 'test' ? -1 : 1));
+const VIEW_FR = {large: 'fenêtre large', cerveau: 'fenêtre cerveau', '3canaux': '3 canaux', os: 'fenêtre os'};
+const SL = ['basse', 'du milieu', 'haute'];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fr = (x, n = 0) => Number(x).toFixed(n).replace('.', ',');
+const pct = x => Math.round(x * 100) + ' %';
+const S = {pid: '1BA294', m: 0, p: 0, d: 0, mode: 'sct', g: 1};
+const chunks = {}, waiting = {}, bad = new Set(), checked = new Set();
+window.__siteChunk = (c, o) => { chunks[c] = o; (waiting[c] || []).forEach(f => f(o)); };
+function loadChunk(c) {
+  if (chunks[c]) return Promise.resolve(chunks[c]);
+  const n = String(c).padStart(2, '0');
+  const viaFetch = location.protocol === 'file:' ? Promise.reject(new Error('file')) : fetch('data/c' + n + '.json');
+  return viaFetch.then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(o => (chunks[c] = o))
+    .catch(() => new Promise((res, rej) => {
+      (waiting[c] = waiting[c] || []).push(res);
+      const s = document.createElement('script'); s.src = 'data/c' + n + '.js'; s.onerror = () => rej(new Error('data'));
+      document.head.appendChild(s);
+    }));
+}
+const url = (pid, v) => 'site_images/' + pid + '__' + v + '.webp';
+function check(u) {
+  if (checked.has(u)) return; checked.add(u);
+  const im = new Image(); im.onerror = () => { bad.add(u); document.querySelectorAll('[data-u="' + u + '"]').forEach(t => t.classList.add('noimg')); }; im.src = u;
+}
+function tile(pid, v, row, col, extra = {}) {
+  const u = url(pid, v); check(u);
+  const attrs = Object.entries(extra).map(([k, x]) => ` data-${k}="${esc(x)}"`).join('');
+  const lab = extra.lab || '';
+  return `<button class="tile${bad.has(u) ? ' noimg' : ''}" data-u="${u}" data-pid="${pid}" data-view="${v}" data-row="${row}" data-col="${col}"${attrs} style="background-image:url('${u}');background-position:${col * 50}% ${(row * 100 / 6).toFixed(4)}%" aria-label="${esc(lab)}">${extra.n ? `<span class="n">${extra.n}</span>` : ''}</button>`;
+}
+function ranks(vals, desc) {
+  return vals.map(v => v == null ? null : 1 + vals.filter(w => w != null && (desc ? w > v : w < v)).length);
+}
+function spearman(a, b) {
+  const rk = x => { const s = x.map((v, i) => [v, i]).sort((p, q) => p[0] - q[0]), r = Array(x.length);
+    for (let i = 0; i < s.length;) { let j = i; while (j + 1 < s.length && s[j + 1][0] === s[i][0]) j++; for (let k = i; k <= j; k++) r[s[k][1]] = (i + j) / 2 + 1; i = j + 1; } return r; };
+  const ra = rk(a), rb = rk(b), n = a.length, ma = ra.reduce((x, y) => x + y) / n, mb = rb.reduce((x, y) => x + y) / n;
+  let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { sab += (ra[i] - ma) * (rb[i] - mb); saa += (ra[i] - ma) ** 2; sbb += (rb[i] - mb) ** 2; }
+  return saa && sbb ? sab / Math.sqrt(saa * sbb) : 0;
+}
+const ord = r => r == null ? '' : r === 1 ? '1er' : r + 'e';
+const key = (m, p, d) => m + '|' + p + '|' + d;
+function marked(t) {
+  return esc(t).replace(/\bImages?\s+\d(?:\s*(?:,|and|&amp;|to|-|–|or)\s*\d)*|\b(?:lower|middle|upper)(?:\s+(?:MRI|CT))?\s+slices?\b/gi, m => {
+    if (/^image/i.test(m)) {
+      const tk = m.match(/\d|to|-|–/g), out = [];
+      tk.forEach((x, i) => { if (/\d/.test(x)) { const v = +x, pv = tk[i - 2]; if (i >= 2 && /to|-|–/.test(tk[i - 1]) && /\d/.test(pv)) for (let k = +pv + 1; k < v; k++) out.push(k); out.push(v); } });
+      return `<mark class="cite" data-imgs="${out.join(' ')}">${m}</mark>`;
+    }
+    const c = /lower/i.test(m) ? 0 : /middle/i.test(m) ? 1 : 2;
+    return `<mark class="cite" data-col="${c}" data-src="${/MRI/i.test(m) ? 'mri' : /CT/.test(m) ? 'ct' : ''}">${m}</mark>`;
+  });
+}
+const $ = s => document.querySelector(s);
+/* ---------- barre de contrôle ---------- */
+const sel = $('#pat');
+sel.innerHTML = [['test', 'Test : 60 patients jamais regardés pendant les réglages'], ['val', 'Validation : 120 patients']].map(([s, lab]) =>
+  `<optgroup label="${lab}">` + ORDER.filter(p => p.s === s).map(p => `<option value="${p.id}">${p.id} · hôpital ${p.c}${p.p1 ? ' · 4 affichages' : ''}</option>`).join('') + '</optgroup>').join('');
+$('#mbar').insertAdjacentHTML('beforeend', M.map((m, i) => `<button class="pill" data-m="${i}">${esc(m.name)}</button>`).join(''));
+$('#pbar').insertAdjacentHTML('beforeend', P.map((p, i) => `<button class="pill" data-p="${i}" title="${esc(p.desc)}">${esc(p.name)}</button>`).join(''));
+$('#dbar').insertAdjacentHTML('beforeend', D.map((d, i) => `<button class="pill" data-d="${i}" title="${esc(d.desc)}">${esc(d.name)}</button>`).join(''));
+let REC = null;
+function avail() { return REC ? Object.keys(REC.j) : []; }
+function fix(prefer) {
+  const ks = avail(); if (!ks.length) return;
+  const has = (m, p, d) => ks.includes(key(m, p, d));
+  if (has(S.m, S.p, S.d)) return;
+  const ps = [0, 1, 2], ds = [0, 1, 2, 3];
+  const tries = prefer === 'd' ? ps.map(p => [S.m, p, S.d]) : prefer === 'p' ? ds.map(d => [S.m, S.p, d])
+    : [[S.m, S.p, 0], ...ps.map(p => [S.m, p, S.d]), [S.m, 0, 0]];
+  for (const [m, p, d] of tries) if (has(m, p, d)) { S.p = p; S.d = d; return; }
+  const [m, p, d] = ks[0].split('|').map(Number); S.m = m; S.p = p; S.d = d;
+}
+function syncBar() {
+  const ks = avail();
+  sel.value = S.pid;
+  document.querySelectorAll('#modes [data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === S.mode));
+  document.querySelectorAll('#mbar [data-m]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === S.m));
+  $('#mbar').hidden = S.mode === 'models';
+  const mm = S.mode === 'models' ? null : S.m, ok = (pp, dd) => ks.some(k => { const [m, p, d] = k.split('|').map(Number); return (mm == null || m === mm) && (pp == null || p === pp) && (dd == null || d === dd); });
+  document.querySelectorAll('#pbar [data-p]').forEach(b => { b.setAttribute('aria-pressed', +b.dataset.p === S.p); b.disabled = !ok(+b.dataset.p, null); });
+  document.querySelectorAll('#dbar [data-d]').forEach(b => { b.setAttribute('aria-pressed', +b.dataset.d === S.d); b.disabled = !ok(null, +b.dataset.d); b.title = D[+b.dataset.d].desc + (b.disabled ? ' (montré seulement aux 39 patients de la phase 1)' : ''); });
+}
+function go(pid, opts = {}) {
+  Object.assign(S, opts); S.pid = pid;
+  if (TAB === 'explorer') setHash('explorer/' + pid);
+  const p = PAT.get(pid);
+  $('#view').innerHTML = '<p class="loading">Chargement du patient ' + esc(pid) + '…</p>';
+  return loadChunk(p.ch).then(c => { REC = c[pid]; fix(); syncBar(); render(); })
+    .catch(() => { $('#view').innerHTML = '<p class="loading">Les réponses n’ont pas pu être chargées (dossier data/ absent ?).</p>'; });
+}
+sel.addEventListener('change', () => go(sel.value));
+$('#prev').onclick = () => { const i = ORDER.findIndex(p => p.id === S.pid); go(ORDER[(i - 1 + ORDER.length) % ORDER.length].id); };
+$('#next').onclick = () => { const i = ORDER.findIndex(p => p.id === S.pid); go(ORDER[(i + 1) % ORDER.length].id); };
+$('#rnd').onclick = () => go(ORDER[Math.floor(Math.random() * ORDER.length)].id);
+document.querySelector('.bar').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  let pref;
+  if (b.dataset.mode) S.mode = b.dataset.mode;
+  else if (b.dataset.m) S.m = +b.dataset.m;
+  else if (b.dataset.p) { S.p = +b.dataset.p; pref = 'p'; }
+  else if (b.dataset.d) { S.d = +b.dataset.d; pref = 'd'; }
+  else return;
+  fix(pref); syncBar(); render();
+});
+/* ---------- rendu d'un patient ---------- */
+function refBlock(pid, views) {
+  const v = views[0];
+  const mri = [0, 1, 2].map(c => tile(pid, v, 0, c, {img: c + 1, col: c, n: c + 1, lab: 'IRM, coupe ' + SL[c]})).join('');
+  const ct = [0, 1, 2].map(c => tile(pid, v, 1, c, {col: c, lab: 'Vrai CT, coupe ' + SL[c]})).join('');
+  return `<div class="ref" id="refb"><div><h4>IRM : images 1 à 3 envoyées au VLM</h4><div class="trip">${mri}</div></div>
+    <div><h4>Vrai CT <i>· jamais montré au VLM, pour vérifier ses dires (${VIEW_FR[v]})</i></h4><div class="trip">${ct}</div></div></div>`;
+}
+function sctTiles(pid, views, gi) {
+  return views.map((v, vi) => (views.length > 1 ? `<div class="vl">${VIEW_FR[v]}</div>` : '') +
+    `<div class="trip">${[0, 1, 2].map(c => tile(pid, v, 2 + gi, c, {img: 4 + vi * 3 + c, col: c, n: 4 + vi * 3 + c, lab: G[gi].name + ', ' + VIEW_FR[v] + ', coupe ' + SL[c]})).join('')}</div>`).join('');
+}
+function render() {
+  if (!REC) return;
+  const p = PAT.get(S.pid), views = D[S.d].views, mae = REC.g.map(g => g[0]);
+  const tr = ranks(mae, false), order = [0, 1, 2, 3, 4].sort((a, b) => mae[a] - mae[b]);
+  const head = `<div><h3>Patient ${esc(S.pid)}</h3><div class="mute small">Hôpital ${p.c} · ${p.s === 'test' ? 'test, regardé une seule fois' : 'validation'} · ${esc(D[S.d].name.toLowerCase())}, consigne « ${esc(P[S.p].name)} »</div>`;
+  if (S.mode === 'models') return renderModels(p, views, mae, tr, order, head);
+  const arr = REC.j[key(S.m, S.p, S.d)] || [];
+  const sc = arr.map(x => x ? x[0] : null), vr = ranks(sc, true), mdl = M[S.m].name;
+  const rho = spearman(sc, mae.map(x => -x)), same = sc.every(x => x === sc[0]);
+  const best = order[0], fav = sc.indexOf(Math.max(...sc));
+  const verdict = same ? `${esc(mdl)} met <b>la même note (${sc[0]})</b> aux cinq sCT : il ne les départage pas.`
+    : `${esc(mdl)} ${rho >= .8 ? 'range ces cinq sCT <b>dans le bon ordre, ou presque</b>' : rho >= .4 ? 'les range <b>plutôt dans le bon ordre</b>' : rho > -.2 ? 'les range <b>sans lien clair</b> avec leur vraie erreur' : 'les range <b>plutôt à l’envers</b>'}.`;
+  let h = `<div class="phead">${head}<p class="verdict">${verdict}</p>
+    <p class="small mute">Le plus proche du vrai CT : <span class="t">${esc(G[best].name)} (${fr(mae[best])} HU)</span>. Le mieux noté : <span class="rx-v">${esc(G[fav].name)} (${sc[fav]}/100)</span>.</p>
+    <details class="msg"><summary>Voir le message exact envoyé au VLM</summary><pre class="prompt">${esc(I.prompt_text[S.p + '|' + S.d])}</pre></details></div>
+    <div><div class="bump" id="bump"></div><div class="hint">À gauche, l’ordre réel (erreur la plus faible en haut). À droite, l’ordre selon les notes du VLM. Des lignes qui se croisent = des désaccords.</div></div></div>`;
+  h += refBlock(S.pid, views);
+  h += order.map(gi => {
+    const x = arr[gi];
+    return `<article class="srow" id="g-${gi}" data-g="${gi}">
+      <div><h4>${esc(G[gi].name)}</h4><div class="fam">${G[gi].fam === 'unet' ? 'notre U-Net' : 'modèle publié (FedSynthCT)'}</div>
+       <div class="nums"><div class="tb"><b>${fr(mae[gi])}</b><small>HU d’erreur réelle<br>${ord(tr[gi])} sur 5</small></div>
+       <div class="vb"><b>${x ? x[0] : '–'}</b><small>note sur 100<br>${ord(vr[gi])} sur 5</small></div></div></div>
+      <div class="tiles">${sctTiles(S.pid, views, gi)}</div>
+      <div class="say"><div class="who">${esc(mdl)} a répondu :</div>${x ? marked(x[1]) : '<span class="mute">Pas de réponse pour ce réglage.</span>'}</div></article>`;
+  }).join('');
+  h += `<p class="hint">Survolez un passage souligné (« Image 5 », « middle slice »…) pour voir de quelle image parle le modèle ; cliquez une image pour l’agrandir et la comparer au vrai CT.</p>`;
+  $('#view').innerHTML = h;
+  drawBump(mae, sc);
+}
+function renderModels(p, views, mae, tr, order, head) {
+  if (!order.includes(S.g)) S.g = order[0];
+  const gi = S.g;
+  const pills = order.map(g => `<button class="pill" data-gsel="${g}" aria-pressed="${g === gi}">${esc(G[g].name)} · ${fr(mae[g])} HU</button>`).join('');
+  const cards = M.map((m, mi) => {
+    const arr = REC.j[key(mi, S.p, S.d)]; if (!arr || !arr[gi]) return '';
+    const sc = arr.map(x => x ? x[0] : null), vr = ranks(sc, true);
+    return `<div class="mcard"><header><b>${esc(m.name)}</b><span><span class="sc">${arr[gi][0]}</span><span class="mute small"> /100 · ${ord(vr[gi])} sur 5</span></span></header><div class="say">${marked(arr[gi][1])}</div></div>`;
+  }).join('');
+  const notes = M.map((m, mi) => { const a = REC.j[key(mi, S.p, S.d)]; return a && a[gi] ? a[gi][0] : null; }).filter(x => x != null);
+  $('#view').innerHTML = `<div class="phead">${head}<p class="verdict">Mêmes images, <b>notes de ${Math.min(...notes)} à ${Math.max(...notes)}</b> selon le modèle.</p>
+    <p class="small mute">Choisissez le sCT : son erreur réelle est de <span class="t">${fr(mae[gi])} HU</span>, ${ord(tr[gi])} sur 5 pour ce patient.</p>
+    <div class="grp" id="gsel">${pills}</div></div><div></div></div>
+    ${refBlock(S.pid, views)}
+    <div class="mfocus" id="mfocus"><div class="tiles">${sctTiles(S.pid, views, gi)}</div><div class="small mute">Les 7 modèles ont reçu exactement ces images (après l’IRM) et la même consigne. Survolez « Image 5 » dans une réponse pour retrouver l’image.</div></div>
+    <div class="mgrid">${cards}</div>`;
+  $('#gsel').onclick = e => { const b = e.target.closest('[data-gsel]'); if (b) { S.g = +b.dataset.gsel; render(); } };
+}
+let bumpRO = null;
+function drawBump(mae, sc) {
+  const box = $('#bump'); if (!box) return;
+  const draw = () => {
+    const W = box.clientWidth, H = box.clientHeight, top = 34, rowH = (H - top - 14) / 5, lx = Math.min(W * .42, 200), rx = W - Math.min(W * .42, 200);
+    const tOrd = [0, 1, 2, 3, 4].sort((a, b) => mae[a] - mae[b]);
+    const vOrd = [0, 1, 2, 3, 4].sort((a, b) => (sc[b] - sc[a]) || (mae[a] - mae[b]));
+    const y = i => top + rowH * (i + .5);
+    let s = `<text class="h" x="${lx - 8}" y="20" text-anchor="end">erreur réelle</text><text class="h" x="${rx + 8}" y="20">note du VLM</text>`;
+    tOrd.forEach((g, i) => {
+      const j = vOrd.indexOf(g), ok = i === j;
+      s += `<line x1="${lx}" y1="${y(i)}" x2="${rx}" y2="${y(j)}" stroke="${ok ? 'var(--vlm)' : 'var(--mute)'}" stroke-width="${ok ? 2.5 : 1.5}" stroke-opacity="${ok ? 1 : .55}"/>`;
+      s += `<circle cx="${lx}" cy="${y(i)}" r="4.5" fill="var(--tru)"/><circle cx="${rx}" cy="${y(j)}" r="4.5" fill="var(--vlm)"/>`;
+      s += `<text x="${lx - 10}" y="${y(i) + 4}" text-anchor="end">${esc(G[g].name.replace(' époques', ''))} · ${fr(mae[g])}</text>`;
+      s += `<text x="${rx + 10}" y="${y(j) + 4}">${sc[g] == null ? '–' : sc[g]} · ${esc(G[g].name.replace(' époques', ''))}</text>`;
+    });
+    box.innerHTML = `<svg aria-label="Classement réel contre classement du VLM">${s}</svg>`;
+  };
+  if (bumpRO) bumpRO.disconnect(); bumpRO = new ResizeObserver(draw); bumpRO.observe(box);
+}
+/* surlignage des images citées */
+function hlFor(mk, on) {
+  const scope = [mk.closest('.srow') || $('#mfocus'), $('#refb')].filter(Boolean);
+  const imgs = (mk.dataset.imgs || '').split(' ').filter(Boolean), col = mk.dataset.col;
+  scope.forEach(sc => sc.querySelectorAll('.tile').forEach(t => {
+    const src = mk.dataset.src, row = +t.dataset.row;
+    const hit = imgs.length ? imgs.includes(t.dataset.img) : (col !== undefined && t.dataset.col === col && row !== 1 && !(src === 'mri' && row > 1) && !(src === 'ct' && row === 0));
+    if (hit) t.classList.toggle('hl', on);
+  }));
+}
+const V = $('#view');
+V.addEventListener('mouseover', e => { const mk = e.target.closest('mark.cite'); if (mk) hlFor(mk, true); });
+V.addEventListener('mouseout', e => { const mk = e.target.closest('mark.cite'); if (mk) hlFor(mk, false); });
+V.addEventListener('click', e => {
+  const mk = e.target.closest('mark.cite');
+  if (mk) { const scope = mk.closest('.srow') || $('#mfocus'); const n = (mk.dataset.imgs || '').split(' ')[0];
+    const t = (n && +n <= 3 ? $('#refb') : scope).querySelector(n ? `.tile[data-img="${n}"]` : `.tile[data-col="${mk.dataset.col}"]`); if (t) openLB(t); return; }
+  const t = e.target.closest('.tile'); if (t) openLB(t);
+});
+/* ---------- visionneuse ---------- */
+const LB = {};
+function openLB(t) {
+  Object.assign(LB, {pid: t.dataset.pid, view: t.dataset.view, row: +t.dataset.row, col: +t.dataset.col});
+  const p = PAT.get(LB.pid); LB.views = p.p1 ? ['large', 'cerveau', '3canaux', 'os'] : ['large'];
+  $('#lb').hidden = false; drawLB(); $('#lbx').focus();
+}
+function drawLB() {
+  const big = $('#lbbig'), u = url(LB.pid, LB.view);
+  big.style.backgroundImage = `url('${u}')`; big.style.backgroundPosition = `${LB.col * 50}% ${(LB.row * 100 / 6).toFixed(4)}%`;
+  const who = LB.row === 0 ? 'IRM' : LB.row === 1 ? 'Vrai CT (jamais montré au VLM)' : 'sCT ' + G[LB.row - 2].name;
+  const mae = REC && LB.pid === S.pid && LB.row > 1 ? ` · erreur réelle ${fr(REC.g[LB.row - 2][0])} HU` : '';
+  $('#lbcap').innerHTML = `${esc(who)} · coupe ${SL[LB.col]}${LB.row ? ' · ' + VIEW_FR[LB.view] : ''}<small>Patient ${esc(LB.pid)}${mae}. Flèches gauche et droite : changer de coupe.</small>`;
+  const src = [[0, 'IRM'], [1, 'Vrai CT']].concat(G.map((g, i) => [i + 2, g.name.replace(' époques', '')]));
+  $('#lbctrl').innerHTML = `<button class="pill" data-c="-1">‹ coupe</button>` + src.map(([r, n]) => `<button class="pill${r === 1 ? ' t' : ''}" data-r="${r}" aria-pressed="${r === LB.row}">${esc(n)}</button>`).join('') +
+    (LB.views.length > 1 ? LB.views.map(v => `<button class="pill" data-v="${v}" aria-pressed="${v === LB.view}">${VIEW_FR[v]}</button>`).join('') : '') + `<button class="pill" data-c="1">coupe ›</button>`;
+}
+$('#lbctrl').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.c) LB.col = (LB.col + +b.dataset.c + 3) % 3; if (b.dataset.r) LB.row = +b.dataset.r; if (b.dataset.v) LB.view = b.dataset.v; drawLB(); };
+const closeLB = () => { $('#lb').hidden = true; };
+$('#lbx').onclick = closeLB;
+$('#lb').addEventListener('click', e => { if (e.target.id === 'lb' || e.target.classList.contains('stage')) closeLB(); });
+document.addEventListener('keydown', e => { if ($('#lb').hidden) return;
+  if (e.key === 'Escape') closeLB(); else if (e.key === 'ArrowLeft') { LB.col = (LB.col + 2) % 3; drawLB(); } else if (e.key === 'ArrowRight') { LB.col = (LB.col + 1) % 3; drawLB(); } });
+/* ---------- exemples ---------- */
+const EX = [
+  {pid: '1BA294', m: 0, p: 0, d: 0, mode: 'sct', g: 1, t: 'Le bon ordre entre familles', pics: [[3, 1, 'large', 'U-Net 100 · 85'], [2, 1, 'large', 'U-Net 50 · 15'], [6, 1, 'large', 'Spadea · 10']],
+   txt: 'Le U-Net 100, le plus proche du vrai CT (82 HU d’erreur), reçoit 85/100 ; Li, Fu et Spadea, au-delà de 130 HU, 10 à 15. Mais le U-Net 50, à 87 HU, n’a que 15, et les cinq réponses font au fond le même reproche : un cerveau trop uniforme.',
+   q: [['the brain parenchyma is overly homogeneous', 'U-Net 100, 85/100'], ['the entire brain is rendered as a homogeneous grey mass', 'U-Net 50, 15/100']]},
+  {pid: '1BA253', m: 0, p: 0, d: 0, mode: 'sct', g: 0, t: 'Presque identiques, notes opposées', pics: [[0, 1, 'large', 'IRM'], [3, 1, 'large', 'U-Net 100 · 65'], [2, 1, 'large', 'U-Net 50 · 20']],
+   txt: 'U-Net 100 et U-Net 50 : 1 HU d’écart réel (90,6 contre 91,6 HU). Gemma 4 leur donne 65 et 20, en décrivant le même défaut : des ventricules effacés.',
+   q: [['the ventricles … are almost entirely smoothed out', 'U-Net 100, 65/100'], ['the ventricles are either missing or severely blurred', 'U-Net 50, 20/100']]},
+  {pid: '1BB066', m: 0, p: 0, d: 0, mode: 'sct', g: 0, t: 'Le noir de l’IRM n’est pas de l’air', pics: [[0, 1, 'large', 'IRM'], [1, 1, 'large', 'vrai CT'], [2, 1, 'large', 'U-Net 50 · 60']],
+   txt: 'Sur l’IRM, la cavité frontale est noire. Le vrai CT montre qu’elle n’est pas remplie d’air : seule une fine poche, à l’avant, est noire. Le U-Net 50 l’a remplie d’air, une erreur bien visible, et Gemma 4 l’en félicite. Il dit aussi que Spadea, où aucune cavité n’apparaît, l’a « correctement » rendue.',
+   q: [['successfully captures … the large frontal cavity seen in the MRI', 'U-Net 50, 60/100'], ['captures … the large frontal void … correctly', 'Spadea, 60/100']]},
+  {pid: '1BA151', m: 0, p: 0, d: 0, mode: 'sct', g: 2, t: 'Un vrai défaut, bien repéré', pics: [[0, 1, 'large', 'IRM'], [1, 1, 'large', 'vrai CT'], [4, 1, 'large', 'Li · 10']],
+   txt: 'Sur le sCT de Li (165 HU d’erreur, contre 101 pour le meilleur), Gemma 4 signale que la masse au centre de l’IRM a disparu et que l’avant de la tête est abîmé. Les deux se vérifient : la masse se devine sur le vrai CT, pas sur Li, et l’avant de la tête est fait de blocs.',
+   q: [['a prominent mass in the middle slice … completely missing', 'Li, 10/100'], ['severe artifacts in the frontal regions of the lower and middle slices', 'Li, 10/100']]},
+  {pid: '1BA294', m: 0, p: 0, d: 0, mode: 'models', g: 1, t: 'Sept modèles, sept avis', pics: [[0, 1, 'large', 'IRM'], [1, 1, 'large', 'vrai CT'], [3, 1, 'large', 'U-Net 100 · 40 à 85']],
+   txt: 'Le même sCT (U-Net 100), les mêmes images : notes de 40 à 85. L’un juge le crâne trop épais, un autre ne voit pas la masse de l’IRM, un troisième trouve l’image granuleuse. MedGemma, le modèle médical, met 75 ici, et 65 à 83 % des sCT du test.',
+   q: [['complete absence of the large mass lesion visible … on the MRI', 'Qwen 3.6, 40/100'], ['anatomically consistent with the MRI slices', 'Nemotron 3, 80/100']]},
+  {pid: '1BB096', m: 0, p: 2, d: 0, mode: 'sct', g: 1, t: 'La fenêtre change le regard', pics: [[0, 2, 'large', 'IRM'], [3, 2, 'large', 'large · 15'], [3, 2, 'cerveau', 'cerveau · 65']],
+   txt: 'Même sCT (U-Net 100), même consigne, deux affichages. En fenêtre large, la lésion frontale de l’IRM se devine à peine, même sur le vrai CT : Gemma 4 la dit absente et met 15. En fenêtre cerveau (bouton « Cerveau » de l’explorateur), elle est nette : il la voit et met 65.',
+   q: [['the large cystic lesion clearly visible in the upper MRI slice (Image 3) is completely missing', 'fenêtre large, 15/100'], ['including the large right frontal lesion', 'fenêtre cerveau, 65/100']]},
+];
+$('#cards').innerHTML = EX.map((x, i) =>
+  `<article class="card"><div class="pics" style="grid-template-columns:repeat(${x.pics.length},minmax(0,1fr))">${x.pics.map(([r, c, v, n]) => tile(x.pid, v, r, c, {ex: i, n, lab: n})).join('')}</div>
+    <div class="body"><h3>${esc(x.t)}</h3><p>${esc(x.txt)}</p>${x.q.map(([q, w]) => `<p class="qq"><q>${esc(q)}</q> <span>${esc(w)}</span></p>`).join('')}<button class="go" data-ex="${i}">Ouvrir le cas ${esc(x.pid)}</button></div></article>`).join('');
+$('#cards').addEventListener('click', e => {
+  const b = e.target.closest('[data-ex]'); if (!b) return; const x = EX[+b.dataset.ex];
+  go(x.pid, {m: x.m, p: x.p, d: x.d, mode: x.mode, g: x.g}).then(() => {
+    showTab('explorer');
+    const row = document.getElementById('g-' + x.g); if (row && x.mode === 'sct') { setTimeout(() => { row.scrollIntoView({block: 'center'}); row.classList.add('flash'); }, 350); }
+  });
+});
+/* ---------- résultats ---------- */
+const PR = I.pairs;
+$('#pairs').innerHTML = [['Un U-Net contre un modèle publié', PR.cross, true], ['Deux U-Net (50 contre 100 époques)', PR.unet, false], ['Deux modèles publiés (Li, Fu, Spadea)', PR.fed, false]].map(([n, v, on]) =>
+  `<div class="r"><div class="nm">${n}<small>${v[1]} paires</small></div><div class="track"><div class="fill${on ? ' on' : ''}" style="width:${v[0] * 100}%"></div><div class="chance" title="hasard"></div></div><div class="val">${pct(v[0])}</div></div>`).join('') +
+  '';
+const B = I.baseline;
+$('#models').innerHTML = M.map((m, i) => `<div class="r"><div class="nm">${esc(m.name)}<small>${esc(m.org)} · note moyenne ${m.mean}</small></div>
+  <div class="track"><div class="fill${i === 0 ? ' on' : ''}" style="width:${m.pairs * 100}%"></div><div class="ci" style="left:${m.pairs_lo * 100}%;width:${(m.pairs_hi - m.pairs_lo) * 100}%"></div><div class="chance"></div></div><div class="val">${pct(m.pairs)}</div></div>`).join('') +
+  `<div class="r"><div class="nm">Juge sans image<small>ordre moyen des générateurs</small></div><div class="track"><div class="fill tr" style="width:${B.pairs * 100}%"></div><div class="chance"></div></div><div class="val">${pct(B.pairs)}</div></div>`;
+const C = I.choice;
+$('#choice').innerHTML = '<thead><tr><th>Affichage (phase 1, 39 patients)</th><th style="text-align:right">Gemma 4</th><th style="text-align:right">Moyenne des 7</th></tr></thead><tbody>' +
+  D.map(d => `<tr><td>${esc(d.name)} <span class="mute">· ${esc(d.desc)}</span></td><td class="n">${fr(C.displays_gemma[d.id], 2)}</td><td class="n">${fr(C.displays_mean[d.id], 2)}${d.id === 'large' ? ' ✓' : ''}</td></tr>`).join('') +
+  '</tbody><thead><tr><th>Consigne (phase 2, 120 patients, affichage large)</th><th style="text-align:right">Gemma 4</th><th></th></tr></thead><tbody>' +
+  P.map(p => `<tr><td>${esc(p.name)} <span class="mute">· ${esc(p.desc)}</span></td><td class="n">${fr(C.prompts_gemma[p.id], 2)}${p.id === 'mri_consistency_v1' ? ' ✓' : ''}</td><td></td></tr>`).join('') + '</tbody>';
+$('#spec').innerHTML = '<thead><tr><th>Modèle</th><th style="text-align:right">Intra-patient [IC 95 %]</th><th style="text-align:right">Paires</th><th style="text-align:right">Globale</th><th style="text-align:right">AUROC</th><th style="text-align:right">Note moy. ± é.-t.</th><th style="text-align:right">Hôp. A / B / C</th><th style="text-align:right">Sans C</th></tr></thead><tbody>' +
+  M.map(m => { const c = I.centers[m.id]; return `<tr><td>${esc(m.name)}</td><td class="n">${fr(m.rho, 2)} [${fr(m.rho_lo, 2)} ; ${fr(m.rho_hi, 2)}]</td><td class="n">${pct(m.pairs)}</td><td class="n">${fr(m.glob, 2)}</td><td class="n">${fr(m.auroc, 2)}</td><td class="n">${m.mean} ± ${m.std}</td><td class="n">${fr(c[0], 2)} / ${fr(c[1], 2)} / ${fr(c[2], 2)}</td><td class="n">${fr(c[3], 2)}</td></tr>`; }).join('') +
+  `<tr><td>Juge sans image</td><td class="n">${fr(B.rho, 2)} [${fr(B.rho_lo, 2)} ; ${fr(B.rho_hi, 2)}]</td><td class="n">${pct(B.pairs)}</td><td class="n" colspan="5"></td></tr></tbody>`;
+/* nuage de points */
+const SC = I.scatter, box = $('#scatter'), tip = $('#tip');
+let SMODE = 0;
+function drawScatter() {
+  const W = box.clientWidth, H = box.clientHeight, L = 46, R = 14, T = 14, Bm = 44, x0 = 40, x1 = 220;
+  const sx = v => L + (v - x0) / (x1 - x0) * (W - L - R), sy = v => T + (1 - v / 100) * (H - T - Bm);
+  let s = '';
+  for (let v = 0; v <= 100; v += 20) s += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${sy(v) + 4}" text-anchor="end">${v}</text>`;
+  for (let v = 40; v <= 220; v += W < 520 ? 60 : 30) s += `<text x="${sx(v)}" y="${H - Bm + 18}" text-anchor="middle">${v}</text>`;
+  s += `<line x1="${L}" x2="${W - R}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--mute)"/>`;
+  s += `<text class="lab" x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" style="fill:var(--tru)">erreur réelle sur les coupes montrées (HU)</text>`;
+  s += `<text class="lab" transform="translate(13 ${(T + H - Bm) / 2}) rotate(-90)" text-anchor="middle" style="fill:var(--vlm)">note de Gemma 4</text>`;
+  SC.forEach((p, i) => { if (SMODE === 1 && p[1] !== 1) return; const u = G[p[1]].fam === 'unet';
+    s += `<circle data-i="${i}" cx="${sx(p[2])}" cy="${sy(p[3])}" r="5" fill="${u ? 'var(--ink)' : 'var(--bg)'}" fill-opacity="${u ? .55 : 1}" stroke="${u ? 'none' : 'var(--fed)'}" stroke-width="1.6" style="cursor:pointer"/>`; });
+  if (SMODE === 1) s += `<text class="lab" x="${W - R - 6}" y="${T + 16}" text-anchor="end" style="font-weight:600">U-Net 100 · 60 sCT · corrélation de rang −0,15 (non significative)</text>`;
+  const svg = box.querySelector('svg'); if (svg) svg.remove();
+  box.insertAdjacentHTML('afterbegin', `<svg role="img" aria-label="Note de Gemma 4 contre erreur réelle, 300 sCT de test">${s}</svg>`);
+}
+new ResizeObserver(drawScatter).observe(box);
+box.addEventListener('mousemove', e => { const c = e.target.closest('circle[data-i]'); if (!c) { tip.style.display = 'none'; return; }
+  const p = SC[+c.dataset.i], r = box.getBoundingClientRect();
+  tip.textContent = `${p[0]} · ${G[p[1]].name} · ${fr(p[2])} HU · note ${p[3]}`; tip.style.left = (e.clientX - r.left) + 'px'; tip.style.top = (e.clientY - r.top) + 'px'; tip.style.display = 'block'; });
+box.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+box.addEventListener('click', e => { const c = e.target.closest('circle[data-i]'); if (!c) return; const p = SC[+c.dataset.i];
+  go(p[0], {m: 0, p: 0, d: 0, mode: 'sct', g: p[1]}).then(() => { showTab('explorer'); const row = document.getElementById('g-' + p[1]); if (row) setTimeout(() => { row.scrollIntoView({block: 'center'}); row.classList.add('flash'); }, 350); }); });
+$('#lines').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; SMODE = +b.dataset.l;
+  document.querySelectorAll('#lines [data-l]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawScatter(); };
+/* méthode */
+$('#steps').innerHTML = [
+  ['1 · Les patients', 'IRM et vrai CT de 180 patients (SynthRAD 2023, 3 hôpitaux).', `<div class="trip">${tile('1BA294', 'large', 0, 1, {lab: 'IRM'})}${tile('1BA294', 'large', 1, 1, {lab: 'vrai CT'})}<div></div></div>`],
+  ['2 · Cinq sCT corrects', 'Notre U-Net (50 et 100 époques) et trois modèles publiés : Li, Fu, Spadea.', `<div class="trip" style="grid-template-columns:repeat(5,minmax(0,1fr))">${[2, 3, 4, 5, 6].map(r => tile('1BA294', 'large', r, 1, {lab: 'sCT'})).join('')}</div>`],
+  ['3 · Le VLM lit et note', '6 images (3 IRM + 3 sCT) et une consigne ; il écrit 3 à 5 phrases puis une note sur 100.', `<div class="bubble">« The bone thickness and density are realistic… However, the brain parenchyma is overly homogeneous. » <b>85/100</b></div>`],
+  ['4 · On confronte', 'Son classement des 5 sCT est comparé à leur vraie erreur contre le vrai CT, que le VLM n’a jamais vu.', `<div class="rows" style="gap:6px"><div class="r" style="grid-template-columns:70px minmax(0,1fr);font-size:12px;color:#c7ccd3">note<div class="track" style="height:12px;background:#22262c"><div class="fill on" style="width:85%"></div></div></div><div class="r" style="grid-template-columns:70px minmax(0,1fr);font-size:12px;color:#c7ccd3">erreur<div class="track" style="height:12px;background:#22262c"><div class="fill tr" style="width:38%"></div></div></div></div>`],
+].map(([h, p, pic]) => `<div class="step"><div class="pic">${pic}</div><h3>${h}</h3><p>${p}</p></div>`).join('');
+$('#steps').addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) { go('1BA294').then(() => openLB(t)); } });
+$('#cards').addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) { const x = EX[+t.dataset.ex]; go(x.pid, {m: x.m, p: x.p, d: x.d, mode: x.mode, g: x.g}).then(() => openLB(t)); } });
+$('#gens').innerHTML = '<thead><tr><th>sCT</th><th>Famille</th><th style="text-align:right">Erreur, coupes montrées</th><th style="text-align:right">Erreur, tête entière</th></tr></thead><tbody>' +
+  G.map(g => `<tr><td>${esc(g.name)}</td><td>${g.fam === 'unet' ? 'notre U-Net' : 'FedSynthCT (publié)'}</td><td class="n">${fr(g.mae_s)} HU</td><td class="n">${fr(g.mae_v)} HU</td></tr>`).join('') + '</tbody>';
+$('#prompts').innerHTML = P.map((p, i) => `<h3 style="font-size:16px;margin-top:14px">${esc(p.name)}</h3><pre class="prompt">${esc(I.prompt_text[i + '|0'])}</pre>`).join('');
+$('#nj').textContent = I.n_judgements.toLocaleString('fr-FR');
+/* U-Net */
+const LOSS = [[0.14973, 0.02923, 0.02312, 0.02001, 0.01868, 0.01753, 0.01689, 0.01673, 0.01621, 0.01614, 0.01535, 0.0154, 0.0152, 0.01479, 0.01485, 0.0143, 0.01391, 0.01378, 0.01374, 0.01342, 0.01354, 0.01351, 0.0131, 0.01307, 0.01296, 0.01297, 0.01308, 0.01283, 0.01262, 0.0124, 0.01211, 0.01214, 0.0122, 0.01212, 0.01188, 0.01218, 0.01176, 0.01183, 0.01193, 0.01158, 0.01156, 0.01127, 0.01125, 0.01159, 0.01137, 0.01128, 0.01124, 0.0111, 0.01101, 0.01109, 0.01095, 0.01098, 0.01079, 0.01063, 0.0107, 0.01075, 0.01059, 0.01059, 0.01037, 0.01093, 0.01063, 0.01053, 0.0104, 0.01039, 0.01019, 0.01033, 0.01046, 0.01032, 0.01002, 0.01036, 0.00997, 0.00995, 0.00996, 0.00994, 0.01004, 0.00988, 0.0097, 0.00975, 0.00985, 0.00978, 0.00983, 0.00976, 0.0098, 0.00979, 0.00977, 0.00966, 0.00955, 0.00939, 0.00946, 0.00956, 0.00947, 0.00964, 0.00948, 0.00941, 0.00934, 0.00931, 0.00934, 0.00933, 0.00919, 0.00924], [0.04504, 0.0218, 0.01879, 0.01699, 0.01601, 0.01553, 0.01513, 0.01488, 0.01443, 0.01409, 0.01352, 0.01304, 0.01311, 0.01284, 0.01291, 0.01277, 0.01223, 0.01212, 0.01222, 0.01224, 0.0118, 0.01181, 0.01181, 0.01144, 0.01164, 0.01126, 0.01113, 0.01101, 0.0111, 0.01107, 0.01085, 0.01091, 0.01098, 0.0107, 0.01061, 0.0108, 0.01063, 0.01022, 0.01028, 0.01076, 0.01045, 0.0101, 0.01038, 0.01018, 0.00985, 0.00994, 0.00991, 0.00995, 0.01021, 0.00989, 0.00971, 0.00977, 0.00985, 0.00979, 0.0097, 0.00965, 0.00948, 0.00941, 0.00956, 0.00941, 0.00936, 0.00941, 0.00944, 0.00931, 0.00907, 0.00921, 0.00917, 0.00927, 0.00907, 0.00906, 0.00907, 0.00896, 0.00893, 0.00891, 0.00898, 0.00884, 0.00897, 0.00895, 0.00906, 0.0089, 0.00876, 0.00887, 0.00877, 0.00885, 0.00866, 0.00858, 0.00863, 0.00861, 0.00874, 0.00851, 0.00848, 0.00859, 0.00871, 0.00855, 0.00858, 0.00832, 0.00847, 0.00836, 0.00821, 0.00831], [0.04631, 0.02279, 0.01954, 0.01815, 0.01672, 0.0159, 0.01527, 0.01467, 0.01465, 0.01387, 0.01367, 0.01365, 0.0134, 0.01313, 0.01299, 0.0126, 0.01217, 0.01215, 0.01196, 0.01195, 0.01179, 0.01168, 0.01144, 0.0114, 0.01142, 0.01103, 0.01084, 0.01102, 0.01088, 0.01079, 0.01067, 0.01055, 0.01039, 0.01053, 0.01052, 0.01023, 0.01026, 0.01007, 0.01021, 0.01006, 0.01012, 0.00975, 0.00985, 0.00988, 0.01, 0.01002, 0.00959, 0.00958, 0.00974, 0.00959, 0.00949, 0.00953, 0.00954, 0.00941, 0.00944, 0.00935, 0.00953, 0.00957, 0.00916, 0.0093, 0.00919, 0.00944, 0.00912, 0.00929, 0.00905, 0.00912, 0.00907, 0.00911, 0.00898, 0.0093, 0.00932, 0.00915, 0.00895, 0.00874, 0.00891, 0.0087, 0.0088, 0.0089, 0.00855, 0.00881, 0.00859, 0.00867, 0.00863, 0.00867, 0.00849, 0.00868, 0.00849, 0.00954, 0.0088, 0.00839, 0.00822, 0.00835, 0.00831, 0.00848, 0.00836, 0.00825, 0.00836, 0.00813, 0.00817, 0.00815], [0.04149, 0.02145, 0.01785, 0.01641, 0.01537, 0.01512, 0.01443, 0.014, 0.01391, 0.01312, 0.01301, 0.0129, 0.01244, 0.0122, 0.01204, 0.0122, 0.01189, 0.01187, 0.01145, 0.01212, 0.01157, 0.01163, 0.01157, 0.01144, 0.0108, 0.01073, 0.01089, 0.01087, 0.01053, 0.01111, 0.01091, 0.01065, 0.01035, 0.01044, 0.01055, 0.01037, 0.01033, 0.01015, 0.01022, 0.00993, 0.01024, 0.01009, 0.01007, 0.00989, 0.01, 0.00988, 0.00969, 0.00985, 0.00973, 0.0096, 0.00931, 0.00965, 0.00935, 0.0094, 0.00946, 0.00922, 0.00928, 0.00942, 0.0092, 0.00921, 0.00918, 0.00923, 0.0093, 0.00915, 0.00883, 0.00887, 0.00885, 0.00899, 0.00888, 0.00932, 0.00896, 0.00909, 0.00889, 0.00926, 0.00879, 0.00885, 0.00902, 0.00875, 0.00863, 0.00859, 0.00846, 0.00868, 0.00858, 0.00849, 0.00869, 0.00845, 0.00848, 0.00839, 0.00846, 0.00849, 0.0087, 0.00832, 0.00823, 0.0082, 0.0083, 0.00826, 0.0082, 0.0084, 0.00819, 0.00821], [0.04638, 0.02283, 0.01845, 0.01689, 0.01666, 0.01605, 0.01552, 0.0146, 0.01431, 0.01424, 0.01372, 0.01388, 0.01361, 0.01325, 0.01303, 0.01276, 0.0127, 0.01252, 0.01221, 0.01243, 0.01207, 0.01211, 0.01167, 0.01155, 0.0117, 0.01159, 0.01164, 0.01151, 0.01117, 0.01149, 0.01127, 0.01104, 0.01133, 0.01127, 0.0112, 0.01081, 0.01092, 0.01093, 0.01067, 0.0108, 0.01057, 0.01075, 0.01041, 0.01032, 0.01038, 0.01042, 0.01042, 0.01017, 0.01016, 0.01031, 0.01002, 0.01035, 0.01046, 0.00994, 0.01004, 0.0099, 0.01012, 0.00982, 0.01017, 0.00983, 0.00956, 0.00978, 0.00978, 0.00965, 0.00939, 0.00969, 0.00944, 0.00943, 0.00938, 0.0094, 0.00926, 0.00939, 0.0093, 0.00911, 0.0091, 0.00909, 0.00908, 0.00914, 0.00908, 0.00902, 0.009, 0.00907, 0.00897, 0.00891, 0.00914, 0.00882, 0.00887, 0.00895, 0.00886, 0.00873, 0.00877, 0.00874, 0.00867, 0.00874, 0.00852, 0.00847, 0.00855, 0.0086, 0.00862, 0.00861]], MON = [[124.8, 107.7], [97.2, 90.0], [109.3, 106.4], [111.7, 108.6], [97.1, 95.2]], DUR = [394.2, 401.3, 397.8, 400.4, 399.8];
+$('#mont').innerHTML = MON.map((m, i) => `<tr><td>U-Net ${i + 1}</td><td class="n">${fr(m[0], 1)} HU</td><td class="n"><b>${fr(m[1], 1)} HU</b></td><td class="n">${Math.floor(DUR[i] / 60)} min ${String(Math.round(DUR[i] % 60)).padStart(2, '0')} s</td></tr>`).join('');
+function drawLoss() {
+  const box = $('#lossc'), W = box.clientWidth, H = box.clientHeight, Lm = 44, R = 64, T = 12, B = 40, ymax = 120;
+  const sx = e => Lm + (e - 1) / 99 * (W - Lm - R), sy = v => T + (1 - Math.min(v, ymax) / ymax) * (H - T - B);
+  let s = '';
+  for (let v = 0; v <= ymax; v += 20) s += `<line x1="${Lm}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--line)"/><text x="${Lm - 8}" y="${sy(v) + 4}" text-anchor="end">${v}</text>`;
+  for (const e of [1, 25, 50, 75, 100]) s += `<text x="${sx(e)}" y="${H - B + 18}" text-anchor="middle">${e}</text>`;
+  s += `<text class="lab" x="${(Lm + W - R) / 2}" y="${H - 4}" text-anchor="middle">époque</text>`;
+  s += `<text class="lab" transform="translate(12 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">HU</text>`;
+  for (const e of [50, 100]) s += `<line x1="${sx(e)}" x2="${sx(e)}" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 4"/>`;
+  LOSS.forEach((l, i) => {
+    const pts = l.map((v, e) => `${sx(e + 1).toFixed(1)},${sy(v * 4024).toFixed(1)}`).join(' ');
+    s += `<polyline points="${pts}" fill="none" stroke="var(--tru)" stroke-width="1.6" stroke-opacity="${0.45 + i * 0.12}"/>`;
+  });
+  const last = LOSS.map(l => l[99] * 4024), lo = Math.min(...last), hi = Math.max(...last);
+  s += `<text class="lab" x="${W - R + 6}" y="${sy((lo + hi) / 2) + 4}" style="fill:var(--tru)">${fr(lo, 0)} à ${fr(hi, 0)}</text>`;
+  s += `<text x="${sx(50) + 4}" y="${T + 12}">gardée</text><text x="${sx(100) - 4}" y="${T + 12}" text-anchor="end">gardée</text>`;
+  box.innerHTML = `<svg role="img" aria-label="Perte d’entraînement des 5 U-Net sur 100 époques">${s}</svg>`;
+}
+new ResizeObserver(drawLoss).observe($('#lossc'));
+$('#unet-io').innerHTML = [[0, 'IRM'], [3, 'U-Net 100'], [1, 'vrai CT']].map(([r, n]) => tile('1BA294', 'large', r, 1, {n, lab: n})).join('');
+$('#unet-io').addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) go('1BA294').then(() => openLB(t)); });
+$('#cvgrid').innerHTML = '<span></span>' + [1, 2, 3, 4, 5].map(g => `<span class="h">groupe ${g}</span>`).join('') +
+  [1, 2, 3, 4, 5].map(k => `<span class="rl">U-Net ${k}</span>` + [1, 2, 3, 4, 5].map(g => g === k ? '<span class="c p">prédit</span>' : '<span class="c" title="entraînement"></span>').join('')).join('') +
+  '<span></span><span class="hint" style="grid-column:2/-1;margin:4px 0 0">Gris : patients d’entraînement (144). Plein : les 36 patients prédits, jamais vus.</span>';
+$('#folds').innerHTML = [[112.2, 97.6], [96.4, 92.5], [97.5, 95.0], [100.3, 97.8], [98.3, 94.9]].map(([a, b], i) =>
+  `<div class="r"><div class="nm">U-Net ${i + 1}<small>50 époques : ${fr(a, 1)} HU</small></div><div class="track"><div class="fill" style="width:${a / 1.4}%;opacity:.45"></div><div class="fill tr" style="width:${b / 1.4}%"></div></div><div class="val">${fr(b, 1)}</div></div>`).join('') +
+  '<p class="hint" style="margin-top:2px">Bleu : 100 époques (valeur à droite). Gris clair : 50 époques. Échelle de 0 à 140 HU.</p>';
+/* recalage */
+$('#rclass').innerHTML = '<div class="slegend"><span><i style="background:var(--tru)"></i>Bon ordre</span><span><i style="background:var(--fed)"></i>Égalité</span><span><i style="background:var(--vlm)"></i>Ordre inversé</span></div>' +
+  [['Muse Glimmer', 'raisonnement moyen', [71, 14, 37], null], ['Gemma 4', 'avec raisonnement', [65, 18, 39], 28], ['MiniCPM-V', 'avec raisonnement', [60, 30, 32], 47],
+   ['Qwen4', 'raisonnement élevé', [56, 16, 50], null], ['Tencent WeMM', 'avec raisonnement', [55, 15, 52], 26], ['Qwen3.8', 'raisonnement faible', [51, 30, 41], 24], ['Nemotron 3', 'sans raisonnement', [33, 57, 32], null]]
+  .map(([n, m, [g, e, i], off]) => `<div class="sbar"><div class="nm">${n}<small>${m}${off != null ? ` (sans : ${off} bons)` : ''}</small></div><div class="strack" role="img" aria-label="${n} : ${g} bons ordres, ${e} égalités, ${i} inversions sur 122"><span class="g" style="width:${g / 1.22}%">${g}</span><span class="e" style="width:${e / 1.22}%">${e}</span><span class="i" style="width:${i / 1.22}%">${i}</span></div></div>`).join('');
+/* recette : entrées, questions */
+$('#in-mri').innerHTML = [0, 1, 2].map(c => tile('1BA294', 'large', 0, c, {n: c + 1, lab: 'IRM, coupe ' + SL[c]})).join('');
+$('#in-sct').innerHTML = [0, 1, 2].map(c => tile('1BA294', 'large', 3, c, {n: c + 4, lab: 'sCT, coupe ' + SL[c]})).join('');
+let IP = 0;
+$('#in-pbar').insertAdjacentHTML('beforeend', P.map((p, i) => `<button class="pill" data-ip="${i}">${esc(p.name)}</button>`).join(''));
+function drawIP() { $('#in-prompt').textContent = I.prompt_text[IP + '|0']; document.querySelectorAll('#in-pbar [data-ip]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.ip === IP)); }
+$('#in-pbar').onclick = e => { const b = e.target.closest('[data-ip]'); if (b) { IP = +b.dataset.ip; drawIP(); } }; drawIP();
+$('#wins').innerHTML = [['large', 'Large', '−1000 à +1000 HU, en gris : tout est visible, le cerveau paraît uniforme.'], ['cerveau', 'Cerveau', '0 à 80 HU : le cerveau est contrasté, l’os sature en blanc.'], ['3canaux', '3 canaux (RGB)', 'Rouge −1024 à +1024 · vert −135 à +215 · bleu 0 à 80 HU.'], ['os', 'Os', '−500 à +1300 HU. Envoyé en plus de « cerveau » dans l’affichage cerveau + os (9 images).']]
+  .map(([v, n, d]) => `<figure>${tile('1BA005', v, 3, 1, {lab: n})}<figcaption><b>${n}</b>${d}</figcaption></figure>`).join('');
+const barRow = (n, v, sub, on) => `<div class="r"><div class="nm">${n}<small>${sub}</small></div><div class="track"><div class="fill${on ? ' on' : ''}" style="width:${v * 100}%"></div><div class="chance"></div></div><div class="val">${pct(v)}</div></div>`;
+$('#gapbars').innerHTML = [['moins de 10 HU', .488, 256], ['10 à 30 HU', .823, 175], ['30 à 50 HU', .872, 90], ['plus de 50 HU', .937, 79]].map(([n, v, k]) => barRow('Écart de ' + n, v, k + ' paires', v > .6)).join('');
+$('#u50').innerHTML = '<div class="slegend"><span><i style="background:var(--tru)"></i>U-Net 100 plus juste ou préféré</span><span><i style="background:var(--fed)"></i>Même note</span><span><i style="background:var(--vlm)"></i>U-Net 50 plus juste ou préféré</span></div>' +
+  [['Erreur réelle', 'lequel est le plus proche du vrai CT', [52, 0, 8]], ['Note de Gemma 4', 'lequel reçoit la meilleure note', [18, 11, 31]]].map(([n, s, [g, e, i]]) =>
+  `<div class="sbar"><div class="nm">${n}<small>${s}</small></div><div class="strack"><span class="g" style="width:${g / .6}%">${g}</span><span class="e" style="width:${e / .6}%">${e || ''}</span><span class="i" style="width:${i / .6}%">${i}</span></div></div>`).join('') +
+  '<p class="hint" style="margin:2px 0 0">60 patients de test : un U-Net 50 et un U-Net 100 par patient.</p>';
+$('#knows').innerHTML = [['Crâne, os', .98], ['Ventricules', .75], ['Lésion, masse ou cavité', .70], ['Substance grise et blanche', .64], ['Sinus', .55], ['Mastoïdes', .17], ['Sillons, circonvolutions', .11]]
+  .map(([n, v]) => `<div class="r"><div class="nm">${n}</div><div class="track"><div class="fill on" style="width:${v * 100}%"></div></div><div class="val">${pct(v)}</div></div>`).join('');
+$('#homog').innerHTML = [['Qwen 3.6 35B-A3B', .99], ['Qwen 3.8 27B', .96], ['Gemma 4 31B', .79], ['Nemotron 3 Nano Omni', .66], ['Qwen3-VL 32B', .39], ['Qwen3-VL 30B-A3B', .22], ['MedGemma 27B', .08]]
+  .map(([n, v]) => `<div class="r"><div class="nm">${n}</div><div class="track"><div class="fill${n.startsWith('Gemma') ? ' on' : ''}" style="width:${v * 100}%"></div></div><div class="val">${pct(v)}</div></div>`).join('');
+$('#ext-a').innerHTML = [[0, 'IRM'], [1, 'vrai CT'], [3, 'sCT U-Net 100']].map(([r, n]) => tile('1BC036', 'large', r, 2, {n, lab: n})).join('');
+$('#ext-b').innerHTML = [[0, 'IRM'], [1, 'vrai CT'], [3, 'sCT U-Net 100']].map(([r, n]) => tile('1BA141', 'large', r, 0, {n, lab: n})).join('');
+['#entrees', '#questions'].forEach(s => $(s).addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) openLB(t); }));
+const RPROMPTS = [['Alignement · note', 'Judge how closely the candidate aligns with the fixed CT, focusing on visible pulmonary landmarks. Lower means worse alignment. Red is fixed CT and cyan is candidate CT. Return one JSON object with an integer score from 0 to 100 and a short reason citing a visible feature.'],
+  ['Alignement · choix A/B', 'Which candidate aligns better with the fixed CT? In each image the left fusion is A and the right fusion is B. Red is fixed CT and cyan is candidate CT. Focus on agreement of lung landmarks. Return one JSON object with choice A, B or tie, and a short reason citing a visible feature.'],
+  ['Plausibilité', 'Judge the visible anatomical plausibility of these CT slices of one candidate, in particular localized folding or distortion of pulmonary structures. Higher means more plausible. A low score reflects a visible defect. Avoid guessing hidden defects. Return one JSON object with an integer score from 0 to 100 and a short reason citing a visible feature. Add defect with one value: yes, no, or uncertain.']];
+let RP = 0;
+$('#rp-bar').insertAdjacentHTML('beforeend', RPROMPTS.map((p, i) => `<button class="pill" data-rp="${i}">${p[0]}</button>`).join(''));
+function drawRP() { $('#rp-text').textContent = RPROMPTS[RP][1]; document.querySelectorAll('#rp-bar [data-rp]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.rp === RP)); }
+$('#rp-bar').onclick = e => { const b = e.target.closest('[data-rp]'); if (b) { RP = +b.dataset.rp; drawRP(); } }; drawRP();
+/* onglets */
+let TAB = null;
+const TABS = ['conclusion', 'synthese', 'explorer', 'recalage', 'recexplorer', 'methode', 'livrables'];
+const NEXT = {conclusion: [['synthese', 'Voir le volet synthèse'], ['recalage', 'Voir le volet recalage']],
+  synthese: [['explorer', 'Explorer toutes les réponses'], ['recalage', 'Passer au volet recalage']],
+  explorer: [['synthese', 'Retour aux résultats de la synthèse'], ['recalage', 'Passer au volet recalage']],
+  recalage: [['recexplorer', 'Explorer toutes les réponses du recalage'], ['methode', 'Méthode et U-Net']],
+  recexplorer: [['recalage', 'Retour aux résultats du recalage'], ['methode', 'Méthode et U-Net']],
+  methode: [['conclusion', 'Retour à la conclusion'], ['livrables', 'Livrables et sources']],
+  livrables: [['conclusion', 'Retour à la conclusion']]};
+function setHash(h) { try { history.replaceState(null, '', '#' + h); } catch (e) {} }
+function showTab(name, anchor) {
+  if (!TABS.includes(name)) name = 'conclusion';
+  const changed = TAB !== name; TAB = name;
+  document.querySelectorAll('.tab').forEach(d => d.classList.toggle('on', d.dataset.tab === name));
+  document.querySelectorAll('#tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+  const btn = document.querySelector(`#tabs [data-tab="${name}"]`); if (btn) btn.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  setHash(name === 'explorer' && S.pid ? 'explorer/' + S.pid : name);
+  if (anchor) { const el = document.getElementById(anchor); if (el) { el.scrollIntoView(); return; } }
+  if (changed) { const top = document.getElementById('tabs').offsetTop; if (window.scrollY > top) window.scrollTo(0, top); }
+}
+document.querySelectorAll('.tab').forEach(d => {
+  const bs = NEXT[d.dataset.tab] || [];
+  d.insertAdjacentHTML('beforeend', `<div class="band" style="padding-top:8px"><div class="wrap nexttab">${bs.map(([k, l], i) => `<button class="${i ? '' : 'ghost'}" data-go="${k}">${l} →</button>`).join('')}</div></div>`);
+});
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); showTab(a.dataset.go, a.dataset.anchor); } });
+function route() {
+  const h = decodeURIComponent((location.hash || '').slice(1));
+  const m = h.match(/^explorer\/(\w+)$/);
+  if (m && PAT.has(m[1])) { if (m[1] !== S.pid || !REC) go(m[1]); showTab('explorer'); return; }
+  if (PAT.has(h)) { go(h); showTab('explorer'); return; }
+  const alias = {exemples: ['synthese', 'exemples'], resultats: ['synthese', 'resultats'], unet: ['methode', 'unet'], limites: ['synthese', 'limites']};
+  if (alias[h]) return showTab(alias[h][0], alias[h][1]);
+  showTab(TABS.includes(h) ? h : 'conclusion');
+}
+/* départ */
+go('1BA294');
+route();
+window.addEventListener('hashchange', route);
+}
+</script>
+<script>
+(function () {
+const q = s => document.querySelector(s);
+const MODE = {off: 'sans', on: 'avec', low: 'faible', medium: 'moyen', high: 'élevé', xhigh: 'maximal'};
+const TASK = {m: 'alignement, mosaïque de 3 coupes', s: 'alignement, série de 16 coupes', a: 'choix entre deux recalages (A/B)', p: 'plausibilité anatomique, CT recalé seul'};
+const fr = x => String(x).replace('.', ',');
+const vname = v => v.replaceAll('_', '/');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+let D = null, S = {g: 10, t: 'm', m: 'qwen4', mo: 'high'}, started = false;
+function load() {
+  if (started) return; started = true;
+  const viaScript = () => new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'recexp/data.js'; s.onload = () => res(window.RECX); s.onerror = rej; document.head.appendChild(s); });
+  const p = location.protocol === 'file:' ? viaScript() : fetch('recexp/data.json').then(r => { if (!r.ok) throw 0; return r.json(); }).catch(viaScript);
+  p.then(d => { D = d; init(); }).catch(() => { q('#rx-view').innerHTML = '<p class="rx-none">Impossible de charger les réponses du recalage.</p>'; });
+}
+function cases() { return [...new Set(D.groups.map(g => g.case))]; }
+function gi(c, pl) { return D.groups.findIndex(g => g.case === c && g.plane === pl); }
+function init() {
+  q('#rx-case').innerHTML = cases().map(c => `<option value="${c}">Cas ${c}</option>`).join('');
+  q('#rx-model').innerHTML = D.models.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+  q('#rx-case').onchange = e => { S.g = gi(+e.target.value, D.groups[S.g].plane); draw(); };
+  q('#rx-prev').onclick = () => step(-1); q('#rx-next').onclick = () => step(1);
+  q('#rx-plane').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { S.g = gi(D.groups[S.g].case, b.dataset.v); draw(); } };
+  q('#rx-task').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { S.t = b.dataset.v; draw(); } };
+  q('#rx-model').onchange = e => { S.m = e.target.value; S.mo = D.models.find(m => m.id === S.m).def; draw(); };
+  q('#rx-mode').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { S.mo = b.dataset.v; draw(); } };
+  q('#rx-view').onclick = e => { const b = e.target.closest('.rx-pic'); if (b) zoom(b); };
+  q('#rx-lb-x').onclick = () => { q('#rx-lb').hidden = true; };
+  q('#rx-lb').onclick = e => { if (e.target.id === 'rx-lb') q('#rx-lb').hidden = true; };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') q('#rx-lb').hidden = true; });
+  draw();
+}
+function step(d) { const cs = cases(), g = D.groups[S.g]; const i = (cs.indexOf(g.case) + d + cs.length) % cs.length; S.g = gi(cs[i], g.plane); draw(); }
+function zoom(b) {
+  const lb = q('#rx-lb'), inn = q('#rx-lb-in');
+  const c = b.cloneNode(true); c.style.width = '100%';
+  inn.style.setProperty('--ar', b.classList.contains('mos') ? 3 : b.classList.contains('ab') ? 2 : 1);
+  inn.innerHTML = ''; inn.appendChild(c); lb.hidden = false;
+}
+function ans(k) { return D.ans[`${k}|${S.m}|${S.mo}`]; }
+function pairs(g, key) {
+  let ok = 0, tie = 0, inv = 0;
+  for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) {
+    const a = g.c[i], b = g.c[j]; if (Math.abs(a.tre - b.tre) <= 0.05) continue;
+    const x = ans(`${key}|${S.g}|${i}`), y = ans(`${key}|${S.g}|${j}`);
+    if (!x || !y || typeof x[0] !== 'number' || typeof y[0] !== 'number') continue;
+    const o = (a.tre - b.tre) * (x[0] - y[0]); if (o < 0) ok++; else if (o === 0) tie++; else inv++;
+  }
+  return [ok, tie, inv];
+}
+function bar() {
+  const g = D.groups[S.g], m = D.models.find(x => x.id === S.m);
+  q('#rx-case').value = g.case; q('#rx-model').value = S.m;
+  q('#rx-plane').querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === g.plane));
+  q('#rx-task').querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.t));
+  q('#rx-mode').innerHTML = '<span class="l">Raisonnement</span>' + m.modes.map(x => `<button class="pill" data-v="${x}" aria-pressed="${x === S.mo}">${MODE[x]}</button>`).join('');
+}
+function pic(cls, sprite, x, y) { return `<button class="rx-pic ${cls}" aria-label="Agrandir l’image" style="background-image:url(recexp/${sprite}.webp);background-position:${x}% ${y}%"></button>`; }
+function draw() {
+  bar();
+  const g = D.groups[S.g], m = D.models.find(x => x.id === S.m), k = String(S.g).padStart(2, '0');
+  const order = [0, 1, 2, 3, 4].sort((a, b) => g.c[a].tre - g.c[b].tre);
+  let h = `<details class="rx-prompt"><summary>Voir la consigne exacte envoyée au modèle (${TASK[S.t]})</summary><p>${esc(D.prompts[S.t])}</p></details>`;
+  if (S.t === 'm' || S.t === 's') {
+    const [ok, tie, inv] = pairs(g, S.t), n = ok + tie + inv;
+    h = `<div class="rx-sum"><span><b class="num vlm">${ok}</b> paires sur ${n} rangées dans le bon ordre</span><span class="mute">${tie} égalité${tie > 1 ? 's' : ''} · ${inv} inversion${inv > 1 ? 's' : ''} · ${m.name}, raisonnement ${MODE[S.mo]}</span></div>` + h;
+    h += '<div class="rx-list">' + order.map((vi, r) => {
+      const c = g.c[vi], a = ans(`${S.t}|${S.g}|${vi}`);
+      const img = S.t === 'm' ? pic('mos', 'm' + k, 0, vi * 25) : pic('g16', 's' + k, vi * 25, 0);
+      return `<div class="rx-c${S.t === 's' ? ' sq' : ''}"><div class="rx-img">${img}</div><div class="rx-txt">
+        <div class="rx-head"><span class="rx-v">Réglage pTVreg ${vname(c.v)}</span><span class="rx-tag">${r + 1}${r ? 'e' : 'er'} selon la TRE</span></div>
+        <div class="rx-score">${a && typeof a[0] === 'number' ? `<span class="n">${a[0]}<small style="font-size:15px;color:var(--mute)">/100</small></span>` : '<span class="rx-none">pas de réponse valide</span>'}<span class="t">TRE ${fr(c.tre.toFixed(2))} mm</span></div>
+        ${a && a[1] ? `<p class="rx-reason">« ${esc(a[1])} »</p>` : ''}</div></div>`;
+    }).join('') + '</div>';
+    h += `<p class="mute" style="font-size:13.5px;margin-top:14px">${S.t === 'm' ? 'Une seule image par recalage : coupes du haut, du milieu et du bas, en fusion rouge (CT fixe) et cyan (CT recalé). Fenêtre −1 000 à +200 HU.' : 'Seize images séparées par recalage, envoyées dans un seul message ; ici réunies en grille 4 × 4 pour la lecture.'} Une paire compte si les TRE diffèrent de plus de 0,05 mm.</p>`;
+  } else if (S.t === 'p') {
+    let fold = 0, seen = 0;
+    h += '<div class="rx-list">' + order.map((vi, r) => {
+      const c = g.c[vi], a = ans(`p|${S.g}|${vi}`);
+      const vis = c.hit.length > 0; if (vis) { fold++; if (a && a[2] === 'yes') seen++; }
+      const ftag = vis ? `<span class="rx-tag bad">pli visible sur la coupe ${c.hit.map(i => i + 1).join(', ')} de 3</span>` : c.jneg > 0 ? '<span class="rx-tag">pli hors des coupes montrées</span>' : '<span class="rx-tag ok">aucun pli mesuré</span>';
+      const def = a && a[2] ? `<span class="rx-tag vl">défaut signalé : ${({yes: 'oui', no: 'non', uncertain: 'incertain'})[a[2]] || a[2]}</span>` : '';
+      return `<div class="rx-c"><div class="rx-img">${pic('mos', 'p' + k, 0, vi * 25)}</div><div class="rx-txt">
+        <div class="rx-head"><span class="rx-v">Réglage pTVreg ${vname(c.v)}</span>${ftag}</div>
+        <div class="rx-score">${a && typeof a[0] === 'number' ? `<span class="n">${a[0]}<small style="font-size:15px;color:var(--mute)">/100</small></span>` : '<span class="rx-none">pas de réponse valide</span>'}${def}</div>
+        ${a && a[1] ? `<p class="rx-reason">« ${esc(a[1])} »</p>` : ''}</div></div>`;
+    }).join('') + '</div>';
+    h = `<div class="rx-sum"><span><b class="num tru">${fold}</b> recalage${fold > 1 ? 's' : ''} avec un pli dans les coupes montrées</span><span><b class="num vlm">${seen}</b> signalé${seen > 1 ? 's' : ''} par ${m.name}</span></div>` + h;
+    h += '<p class="mute" style="font-size:13.5px;margin-top:14px">Le modèle ne voit que le CT recalé, en gris, sans le CT fixe. Un pli est un endroit où le champ de déformation replie le tissu sur lui-même (déterminant du jacobien négatif). La note de plausibilité ne dit rien de l’alignement.</p>';
+  } else {
+    let ok = 0, n = 0;
+    h += '<div class="rx-list">' + g.ab.map((t, ti) => {
+      const a = ans(`a|${S.g}|${ti}`), same = t.a === t.b;
+      const want = same ? 'tie' : t.ta < t.tb ? 'A' : 'B', got = a ? String(a[0]) : null;
+      const good = got && (same ? got === 'tie' : got === want); if (!same && got) { n++; if (good) ok++; }
+      const lab = got ? ({A: 'A', B: 'B', tie: 'égalité'})[got] || got : null;
+      const tiles = Array.from({length: 16}, (_, j) => pic('ab', 'a' + k, j / 15 * 100, ti * 25)).join('');
+      return `<div class="rx-c"><div class="rx-img"><div class="rx-abgrid">${tiles}</div></div><div class="rx-txt">
+        <div class="rx-head"><span class="rx-v">A : ${vname(t.a)} (TRE ${fr(t.ta.toFixed(2))} mm) · B : ${vname(t.b)} (TRE ${fr(t.tb.toFixed(2))} mm)</span></div>
+        <div class="rx-head"><span class="rx-tag">attendu : ${same ? 'égalité (même recalage des deux côtés)' : want}</span>${lab ? `<span class="rx-tag ${good ? 'ok' : 'bad'}">réponse : ${lab}</span>` : '<span class="rx-none">pas de réponse valide</span>'}</div>
+        ${a && a[1] ? `<p class="rx-reason">« ${esc(a[1])} »</p>` : ''}</div></div>`;
+    }).join('') + '</div>';
+    h = `<div class="rx-sum"><span><b class="num vlm">${ok}</b> bon${ok > 1 ? 's' : ''} choix sur ${n}</span><span class="mute">les deux premiers tests sont la paire la plus éloignée en TRE, dans les deux ordres ; le dernier montre deux fois le même recalage</span></div>` + h;
+    h += '<p class="mute" style="font-size:13.5px;margin-top:14px">Chaque test envoie 16 images ; dans chacune, la fusion de gauche est A et celle de droite est B.</p>';
+  }
+  q('#rx-view').innerHTML = `<h3 style="margin:0 0 6px">Cas ${g.case} · vue ${g.plane === 'axial' ? 'axiale' : 'coronale'} · ${TASK[S.t]}</h3>` + h;
+}
+const tab = document.getElementById('tab-recexplorer');
+const chk = () => { if (tab.classList.contains('on')) load(); };
+new MutationObserver(chk).observe(tab, {attributes: true, attributeFilter: ['class']}); chk();
+})();
+</script>
+
+</html>

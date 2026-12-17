@@ -1,0 +1,22 @@
+best_model,best_prompt,best_display,model,prompt_name,display,n_patients,intra_difference,ci_low,ci_high,share_of_draws_best_not_better
+gemma4:31b,mri_consistency_v1,large,(référence) ordre des générateurs,,,120,-0.1768,-0.2362,-0.1222,1.0
+gemma4:31b,mri_consistency_v1,large,gemma4:31b,checklist_v1,large,120,0.0379,-0.0254,0.1038,0.118
+gemma4:31b,mri_consistency_v1,large,gemma4:31b,quality_v1,large,120,0.1648,0.088,0.2422,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3.8:27b,checklist_v1,large,120,0.1836,0.0943,0.2747,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3.8:27b,mri_consistency_v1,large,120,0.2439,0.1485,0.3422,0.0
+gemma4:31b,mri_consistency_v1,large,nemotron3:33b,checklist_v1,large,120,0.2821,0.1874,0.3712,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3-vl:32b,quality_v1,large,120,0.3458,0.2537,0.4445,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3.6:35b-a3b,mri_consistency_v1,large,120,0.3569,0.2451,0.4697,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3.6:35b-a3b,checklist_v1,large,120,0.3778,0.2767,0.4794,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3-vl:32b,mri_consistency_v1,large,120,0.3808,0.2851,0.487,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3.8:27b,quality_v1,large,120,0.3858,0.2839,0.4844,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3.6:35b-a3b,quality_v1,large,120,0.3928,0.2938,0.4977,0.0
+gemma4:31b,mri_consistency_v1,large,nemotron3:33b,quality_v1,large,120,0.4028,0.3057,0.5017,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3-vl:32b,checklist_v1,large,120,0.4258,0.3143,0.5403,0.0
+gemma4:31b,mri_consistency_v1,large,nemotron3:33b,mri_consistency_v1,large,120,0.4311,0.3257,0.5303,0.0
+gemma4:31b,mri_consistency_v1,large,medgemma:27b,mri_consistency_v1,large,120,0.4718,0.3784,0.5612,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3-vl:30b,mri_consistency_v1,large,120,0.4941,0.378,0.6144,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3-vl:30b,quality_v1,large,120,0.5083,0.3958,0.6244,0.0
+gemma4:31b,mri_consistency_v1,large,medgemma:27b,checklist_v1,large,120,0.5425,0.4389,0.6496,0.0
+gemma4:31b,mri_consistency_v1,large,medgemma:27b,quality_v1,large,120,0.5936,0.5,0.6805,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3-vl:30b,checklist_v1,large,120,0.5975,0.5027,0.6938,0.0

@@ -1,0 +1,7 @@
+{
+  "model": "gemma4:31b",
+  "prompt": "mri_consistency_v1",
+  "display": "large",
+  "metric": "spearman_intra",
+  "value": 0.6057
+}

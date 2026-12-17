@@ -1,0 +1,8 @@
+best_model,best_prompt,best_display,model,prompt_name,display,n_patients,intra_difference,ci_low,ci_high,share_of_draws_best_not_better
+gemma4:31b,mri_consistency_v1,large,(référence) ordre des générateurs,,,60,-0.2205,-0.2938,-0.1451,1.0
+gemma4:31b,mri_consistency_v1,large,qwen3.8:27b,mri_consistency_v1,large,60,0.2732,0.1536,0.3965,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3.6:35b-a3b,mri_consistency_v1,large,60,0.2904,0.1819,0.4124,0.0
+gemma4:31b,mri_consistency_v1,large,nemotron3:33b,mri_consistency_v1,large,60,0.3232,0.1819,0.4685,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3-vl:32b,mri_consistency_v1,large,60,0.3345,0.2085,0.453,0.0
+gemma4:31b,mri_consistency_v1,large,qwen3-vl:30b,mri_consistency_v1,large,60,0.4545,0.3108,0.5952,0.0
+gemma4:31b,mri_consistency_v1,large,medgemma:27b,mri_consistency_v1,large,60,0.4941,0.3295,0.6451,0.0

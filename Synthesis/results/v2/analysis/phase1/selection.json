@@ -1,0 +1,10 @@
+{
+  "display": "large",
+  "metric": "spearman_intra",
+  "by_display": {
+    "large": 0.2162,
+    "3canaux": 0.1938,
+    "cerveau": 0.183,
+    "cerveau_os": 0.1669
+  }
+}

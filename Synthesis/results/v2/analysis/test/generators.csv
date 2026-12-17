@@ -1,0 +1,6 @@
+generator,n_patients,mae_hu_mean,mae_hu_slice_mean,psnr_db_mean,ssim_mean,mae_hu_center_A,mae_hu_center_B,mae_hu_center_C
+fedsynth/fu,60,137.766,121.003,22.984,0.725,155.38,136.314,121.604
+fedsynth/li,60,136.328,119.473,23.198,0.72,149.401,135.352,124.232
+fedsynth/spadea,60,138.936,123.034,23.084,0.725,153.72,136.348,126.74
+unet_cv/epoch_050,60,102.193,91.301,25.528,0.806,105.586,112.472,88.519
+unet_cv/epoch_100,60,96.327,86.402,25.831,0.816,97.04,106.715,85.226

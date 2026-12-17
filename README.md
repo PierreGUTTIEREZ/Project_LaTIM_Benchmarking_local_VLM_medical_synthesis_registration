@@ -3,15 +3,16 @@
 > **Projet Commande Entreprise, IMT Atlantique × LaTIM (UMR 1101)**
 > Sujet A : *Benchmarking de VLM locaux pour l'analyse de résultats de synthèse et de recalage d'images médicales par IA en cancérologie.*
 
-![Python](https://img.shields.io/badge/python-3.11-blue)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)
 ![Ollama](https://img.shields.io/badge/VLM-Ollama%20(local)-black)
-![Status](https://img.shields.io/badge/status-en%20cours-orange)
+![Status](https://img.shields.io/badge/status-termin%C3%A9%20(d%C3%A9cembre%202026)-brightgreen)
 
 ---
 
 ## Sommaire
 
 1. [En une phrase](#en-une-phrase)
+   - [Résultats et livrables](#résultats-et-livrables)
 2. [Contexte](#contexte)
 3. [Question de recherche](#question-de-recherche)
 4. [Les deux volets du projet](#les-deux-volets-du-projet)
@@ -34,6 +35,28 @@
 ## En une phrase
 
 Nous cherchons à savoir si un **modèle vision-langage (VLM) exécuté localement** peut servir de **juge automatique** de la qualité d'une image synthétisée (pseudo-CT) ou d'un champ de recalage, **sans accès à la vérité terrain**, et quel modèle juge le mieux, à quel coût.
+
+### Résultats et livrables
+
+**Réponse courte : pas encore comme juge autonome.** Les VLM locaux repèrent les défauts grossiers, mais ne départagent pas deux résultats proches, et leur note change avec la présentation de l'image. Aujourd'hui, un VLM est un premier filtre sous contrôle humain, pas un contrôle qualité.
+
+| | Synthèse IRM → CT | Recalage pulmonaire |
+|---|---|---|
+| Données | SynthRAD2023, cerveau, 180 patients (60 en test) | DIR-Lab, 8 patients de test, 5 recalages pTVreg chacun |
+| VLM évalués | 7 modèles locaux de 27 à 36 milliards de paramètres | 7 modèles locaux |
+| Meilleur juge | Gemma 4 31B : corrélation de rang 0,54 avec la vraie erreur, 86 % des paires bien classées | au mieux 71 paires sur 122 bien classées (Muse Glimmer) |
+| Grands écarts | 94 % de paires bien classées au-delà de 50 HU d'écart | déformations grossières vues 16 fois sur 16 |
+| Petits écarts | 49 % sous 10 HU, soit le hasard | plis réels rarement signalés |
+| Juge simple sans image | 96 % des paires (ordre moyen des générateurs), mieux que tout VLM | une corrélation de pixels fait au moins aussi bien |
+
+Livrables :
+
+- **Site du projet** (conclusion, deux volets, explorateurs des 18 795 réponses de synthèse et des 6 180 réponses de recalage) : [`Synthesis/report/site_campagne2/`](Synthesis/report/site_campagne2/), à ouvrir avec `index.html`.
+- **Rapport du volet synthèse** (13 pages) : [`Synthesis/report/site_campagne2/rapport-synthese.pdf`](Synthesis/report/site_campagne2/rapport-synthese.pdf), sources LaTeX dans [`Synthesis/report/rapport_synthese/`](Synthesis/report/rapport_synthese/).
+- **Rapport du volet recalage** (17 pages, avec l'analyse mécaniste) : [`Registration/rapport-recalage.pdf`](Registration/rapport-recalage.pdf).
+- **Présentation de la recette** (28 diapos) : [`Synthesis/report/site_campagne2/presentation/`](Synthesis/report/site_campagne2/presentation/), en HTML, PDF et PowerPoint.
+- **Code** : [`Synthesis/`](Synthesis/) pour la synthèse, [`recalage/`](recalage/) pour le recalage, avec un README par dossier.
+- **Résultats bruts** (toutes les notes et explications des VLM) : [`Synthesis/results/v2/`](Synthesis/results/v2/).
 
 ---
 
@@ -83,14 +106,17 @@ Hypothèses à tester :
 
 ### Volet 2 : Recalage déformable du poumon
 
-**Objectif :** filtrer les champs de déformation **réalistes** pour entraîner un modèle supervisé.
+**Objectif initial :** filtrer les champs de déformation **réalistes** pour entraîner un modèle supervisé.
 
-1. Recaler les paires inspiration/expiration avec une méthode **conventionnelle non supervisée** (par ex. variation totale, `itk-elastix`, ANTs). C'est l'**oracle de champs**.
-2. Dégrader volontairement certains champs (variation de la régularisation λ, de l'échelle, ajout de bruit) pour couvrir toute la gamme de qualité.
-3. Calculer les surrogates : **TRE** sur les points de repère, **déterminant du Jacobien** (pliage si négatif), **cohérence inverse**.
-4. Rendre chaque résultat en PNG (grille de déformation, fusion avant/après) et faire juger son réalisme par les VLM.
-5. Mesurer la corrélation entre score VLM et TRE/Jacobien.
-6. **Filtrer** les champs jugés réalistes, entraîner un modèle supervisé dessus, puis évaluer la TRE obtenue. On compare à un filtrage **oracle** et à un filtrage **aléatoire**.
+Ce qui a été fait (détails dans [`recalage/README.md`](recalage/README.md) et le [rapport du recalage](Registration/rapport-recalage.pdf)) :
+
+1. Recaler les CT d'expiration sur ceux d'inspiration de DIR-Lab avec **pTVreg** (variation totale), méthode conventionnelle non supervisée qui sert d'**oracle de champs**. Une banque `itk-elastix` a aussi été produite.
+2. Couvrir la gamme de qualité en faisant varier le nombre d'itérations par niveau : 5 candidats par patient, de 20/10/5 à 60/40/20.
+3. Calculer les surrogates : **TRE** sur 300 points de repère, **déterminant du Jacobien** (pliage si négatif), **cohérence inverse**.
+4. Rendre chaque résultat en PNG (fusion rouge/cyan, mosaïque, série de coupes, choix A/B) et faire juger l'alignement et la plausibilité par les VLM.
+5. Mesurer l'accord entre les notes des VLM, la TRE et les plis, puis sonder les représentations internes des modèles (analyse mécaniste).
+
+Non fait, faute de temps : le **filtrage** des champs suivi du réentraînement d'un modèle supervisé (étape 6 du plan initial). Le jugement trop faible des VLM sur les petits écarts le rendait de toute façon peu prometteur.
 
 > ⚠️ Un champ peut *paraître* lisse et pourtant être faux. Le jugement du VLM est toujours croisé avec des indices numériques : Jacobien négatif, pliage, incohérence inverse.
 
@@ -163,10 +189,10 @@ for model in VLM_MODELS:
 
 | Jeu de données | Tâche | Contenu | Métriques associées |
 |---|---|---|---|
-| **SynthRAD2023** | Synthèse | 540 paires IRM–CT et CBCT–CT, pelvis et neuro | MAE, PSNR, SSIM, gamma, DVH |
-| **DIR-Lab** | Recalage | 4D-CT pulmonaire, paires inspiration/expiration avec points de repère | TRE, Jacobien |
-| **COPDgene** | Recalage | CT pulmonaires inspiration/expiration avec points de repère | TRE, Jacobien |
-| **POPI** | Recalage | 4D-CT pulmonaire avec points de repère | TRE, Jacobien |
+| **SynthRAD2023** | Synthèse | 540 paires IRM–CT et CBCT–CT, pelvis et neuro ; **utilisé : IRM–CT cerveau, 180 patients** | MAE, PSNR, SSIM, gamma, DVH |
+| **DIR-Lab** | Recalage | 4D-CT pulmonaire, paires inspiration/expiration avec points de repère ; **utilisé : 10 cas, dont 8 en test** | TRE, Jacobien |
+| **COPDgene** | Recalage | CT pulmonaires inspiration/expiration avec points de repère ; non utilisé | TRE, Jacobien |
+| **POPI** | Recalage | 4D-CT pulmonaire avec points de repère ; non utilisé | TRE, Jacobien |
 
 > Les données sont mises à disposition sur la station de calcul et **ne sont pas versionnées dans ce dépôt**. Il faut respecter les licences et conditions d'utilisation de chaque jeu de données (usage recherche, citation).
 
@@ -174,18 +200,19 @@ for model in VLM_MODELS:
 
 ## Modèles VLM évalués
 
-Ils sont exécutés en local via [Ollama](https://ollama.com) sur une **RTX 5090 (32 Go de VRAM)**. On commence par les petits modèles, puis on monte en taille.
+Ils sont exécutés en local via [Ollama](https://ollama.com) sur une **RTX 5090 (32 Go de VRAM)**. Les petits modèles (`moondream`, `llava`, `medgemma:4b`, `qwen3-vl:8b`) ont servi à la campagne 1 et à la mise au point. La campagne 2 de synthèse a évalué 7 modèles de 27 à 36 milliards de paramètres :
 
-| Modèle | Taille | Pourquoi le tester |
-|---|---|---|
-| `moondream` | ~1,8B | minuscule, ultra-rapide : test de bout en bout |
-| `llava:7b` | 7B | baseline généraliste répandue |
-| `llava:13b` | 13B | version plus capable |
-| `medgemma:4b` | 4B | spécialisé imagerie médicale |
-| `medgemma:27b` | 27B (q4) | version médicale plus puissante |
-| `qwen3-vl:8b` | 8B | excellent VLM généraliste récent |
-| `minicpm-v:8b` | 8B | bon rapport qualité/taille |
-| `qwen3-vl:30b` | 30B (q4) | le plus capable qui tienne encore en VRAM |
+| Modèle | Remarque |
+|---|---|
+| `gemma4:31b` | meilleur juge en synthèse |
+| `qwen3.8:27b` | |
+| `qwen3.6:35b-a3b` | |
+| `nemotron3:33b` (Nemotron 3 Nano Omni) | |
+| `qwen3-vl:32b` | |
+| `qwen3-vl:30b` | |
+| `medgemma:27b` | seul modèle spécialisé médical, dernier du classement en test |
+
+Deux modèles prévus n'ont pas de résultats en synthèse : Muse Glimmer 30B a renvoyé des réponses vides, et MiniCPM-V 4.7 n'a pas pu être lancé. Le volet recalage a utilisé sa propre liste de 7 modèles, dont Muse Glimmer, Qwen 4 et MiniCPM-V : voir le [rapport du recalage](Registration/rapport-recalage.pdf).
 
 ---
 
@@ -232,16 +259,16 @@ uv run python -c "import torch; print(torch.cuda.is_available())"   # doit affic
 
 Le détail, commande par commande, est dans [`Synthesis/Mode d'emploi du volet Synthèse.html`](Synthesis/).
 
+Le volet recalage a son propre environnement (Python 3.12), décrit dans [`recalage/README.md`](recalage/README.md).
+
 ### 2. Ollama et les modèles
 
 ```bash
 curl -fsSL https://ollama.com/install.sh | sh
-
 ollama pull moondream      # test rapide de la chaîne complète
-ollama pull medgemma:4b    # VLM spécialisé imagerie médicale
-ollama pull qwen3-vl:8b    # VLM généraliste récent
-ollama pull llava:7b       # baseline
 ```
+
+Les modèles de la campagne 2 et leur téléchargement sont listés dans [`Synthesis/pipeline/README.md`](Synthesis/pipeline/README.md). Sur la station partagée, vérifier `ollama list` avant de télécharger : la plupart sont déjà en cache.
 
 ### Antisèche Ollama
 
@@ -290,8 +317,12 @@ ollama run moondream "Describe this image." ./renders/example.png
 │   ├── pyproject.toml, uv.lock   # environnement Python (uv), versions figées
 │   ├── sct_generation/           # sCT (U-Net + modèles pré-entraînés), métriques, rendu PNG
 │   ├── pipeline/                 # appels Ollama, benchmark des VLM, analyse (leaderboard)
-│   └── results/                  # notes des VLM et résultats agrégés (sans données patient)
-└── Registration/                 # volet 2 : recalage déformable du poumon (à venir)
+│   ├── results/                  # notes des VLM et résultats agrégés (campagne 2 dans v2/)
+│   └── report/
+│       ├── site_campagne2/       # site final des deux volets, rapport synthèse et présentation
+│       └── rapport_synthese/     # sources LaTeX et scripts du rapport de synthèse
+├── recalage/                     # volet 2 : code du recalage DIR-Lab / pTVreg et benchmark des VLM
+└── Registration/                 # volet 2 : rapport PDF du recalage
 ```
 
 Les données et tout ce qui en est dérivé (volumes pré-traités, checkpoints, sCT, PNG) restent sur la station, dans des dossiers `work/` exclus de git.
@@ -307,16 +338,14 @@ Les données et tout ce qui en est dérivé (volumes pré-traités, checkpoints,
 | **S3** | Benchmark multi-modèles et corrélations | Leaderboard (Spearman / Pearson / AUROC, temps, VRAM) et figures |
 | **S4** | Boucle de filtrage et restitution | Comparaison aux témoins (oracle, aléatoire), rapport, présentation |
 
-**État d'avancement :**
+**Bilan (décembre 2026) :**
 
-- [ ] S1 : Fiches de lecture
-- [ ] S1 : Questions de brainstorming
-- [ ] S1 : Notebook de prise en main (volume, rééchantillonnage, TRE, DVH)
-- [ ] S2 : Banc d'essai de qualité variée (synthèse et recalage)
-- [ ] S2 : Rendus PNG et premier juge VLM
-- [ ] S3 : Benchmark de tous les modèles et leaderboard
-- [ ] S4 : Filtrage des champs, réentraînement, évaluation de la TRE
-- [ ] S4 : Rapport et présentation
+- [x] Banc d'essai de qualité variée (synthèse et recalage)
+- [x] Rendus PNG et juges VLM
+- [x] Benchmark des modèles et leaderboard
+- [x] Filtrage en synthèse, comparé aux témoins oracle et aléatoire
+- [ ] Filtrage des champs de recalage, réentraînement et évaluation de la TRE : non fait
+- [x] Rapports, site et présentation de la recette
 
 ---
 

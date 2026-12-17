@@ -5,9 +5,13 @@
 | [`sct_generation/`](sct_generation/) | produire les sCT (U-Net en validation croisée + 3 modèles publiés), puis le banc d'essai : métriques contre le vrai CT et images envoyées aux VLM |
 | [`pipeline/`](pipeline/) | faire noter les sCT par les VLM via Ollama, puis analyser les notes (leaderboard) |
 | [`results/`](results/) | jugements des VLM et analyses : campagne 1 dans `results/`, campagne 2 dans `results/v2/` |
-| [`report/`](report/) | rapports et présentations de la campagne 1, et les scripts qui les régénèrent |
+| [`report/`](report/) | rapports et présentations : campagne 1 à la racine ; campagne 2 dans `site_campagne2/` (site final, rapport, présentation de la recette) et `rapport_synthese/` (sources du rapport) |
 
 Le guide complet est dans [`Mode d'emploi du volet Synthèse.html`](Mode%20d'emploi%20du%20volet%20Synth%C3%A8se.html).
+
+## Résultats de la campagne 2
+
+Sur les 60 patients de test, le meilleur juge est `gemma4:31b` avec la consigne `mri_consistency_v1` et l'affichage `large` : corrélation à anatomie égale 0,54 [0,44 ; 0,64] et 86 % des paires bien classées. Un juge qui ne regarde pas l'image (l'ordre moyen des générateurs) fait mieux : 0,77 et 96 %. Le VLM sépare bien les grands écarts (94 % au-delà de 50 HU), pas les petits (49 % sous 10 HU, le hasard). Détails dans le [rapport de synthèse](report/site_campagne2/rapport-synthese.pdf) et le [site](report/site_campagne2/index.html) ; chiffres bruts dans [`results/v2/analysis/test/leaderboard.csv`](results/v2/analysis/test/leaderboard.csv).
 
 ## Campagne 2 (novembre 2026)
 
@@ -17,8 +21,9 @@ sCT **corrects** d'un même patient, le VLM sait-il dire lequel est le meilleur 
 - **sCT** : 5 par patient, tous corrects. Notre U-Net à 50 et 100 époques, entraîné en validation
   croisée à 5 groupes (chaque patient est prédit par un U-Net qui ne l'a jamais vu), et les trois
   modèles publiés Li, Fu et Spadea. Les 180 patients du cerveau de SynthRAD2023.
-- **VLM** : 9 modèles locaux de 27 à 36 milliards de paramètres, tels quels (aucun
+- **VLM** : 9 modèles locaux de 27 à 36 milliards de paramètres prévus, tels quels (aucun
   réentraînement) : `qwen3.8:27b`, `qwen3.6:35b-a3b`, `gemma4:31b`, `medgemma:27b`, `qwen3-vl:32b`, `qwen3-vl:30b`, MiniCPM-V 4.7 (`openbmb/minicpm-v4.7:35b-a3b-q4_K_M`), Nemotron 3 Nano Omni (`nemotron3:33b`) et Muse Glimmer 30B (`hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M`). Les 5 derniers sont à télécharger (voir `pipeline/README.md`).
+  **7 ont effectivement été évalués** : Muse Glimmer a renvoyé des réponses vides et MiniCPM-V n'a pas pu être lancé ; ils n'ont pas de résultats.
 - **Ce que voit le VLM** : dans un seul message, des images séparées et décrites une à une : les 3
   coupes de l'IRM, puis les 3 mêmes coupes du sCT. 4 affichages du sCT sont comparés : `large`
   (−1000 à +1000 HU), `cerveau` (0 à 80 HU), `3canaux` (3 fenêtres dans les 3 canaux de l'image)
@@ -35,7 +40,7 @@ sCT **corrects** d'un même patient, le VLM sait-il dire lequel est le meilleur 
 
 ## Où lancer le code
 
-Tout se lance **sur la station `latim5090`**, en SSH via Tailscale (`ssh student@100.106.248.35`) :
+Tout se lance **sur la station `latim5090`**, en SSH via Tailscale (`ssh student@<adresse Tailscale de la station>`, adresse et accès à demander à l'encadrant) :
 c'est là que se trouvent le GPU, les données (`/home/student/DATA/SYNTHESIS/brain`), Ollama
 (qui n'accepte que les connexions locales) et les modèles pré-entraînés installés par Vincent
 (`/home/student/SYNTHETIC_CT/`).

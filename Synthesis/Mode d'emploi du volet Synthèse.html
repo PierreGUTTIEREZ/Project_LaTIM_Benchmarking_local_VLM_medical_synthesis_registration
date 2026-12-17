@@ -1078,9 +1078,9 @@ git push</code></pre>
           <li>
             <div class="step-body">
               <h3>Se connecter à la station <span class="where-tag">ton PC</span></h3>
-              <p>Tailscale doit être connecté. Dans VS Code, l'extension « Remote - SSH » permet aussi d'ouvrir directement les dossiers de la station.</p>
+              <p>Tailscale doit être connecté. Remplace <code>ADRESSE_STATION</code> par l'adresse Tailscale de la station, à demander à l'encadrant (elle n'est pas écrite dans le dépôt, qui est public). Dans VS Code, l'extension « Remote - SSH » permet aussi d'ouvrir directement les dossiers de la station.</p>
               <div class="code nolabel">
-<pre><code>ssh student@100.106.248.35</code></pre>
+<pre><code>ssh student@ADRESSE_STATION</code></pre>
               </div>
               <p class="expect">Tu dois voir l'invite <b>student@latim5090:~$</b>. Toutes les commandes suivantes, sauf indication contraire, se tapent là.</p>
             </div>
@@ -1140,7 +1140,7 @@ uv run python make_split.py</code></pre>
                 <span class="where">Sur ton PC, dans PowerShell</span>
 <pre><code>cd "C:/Users/agent/Documents/IMT/Commande-Entreprise/Code/Synthese/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration"
 mkdir Synthesis/sct_generation/splits     <span class="c"># le scp de Windows ne crée pas le dossier</span>
-scp student@100.106.248.35:/home/student/projets/groupe32/dev/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/Synthesis/sct_generation/splits/task1_brain.csv Synthesis/sct_generation/splits/task1_brain.csv
+scp student@ADRESSE_STATION:/home/student/projets/groupe32/dev/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/Synthesis/sct_generation/splits/task1_brain.csv Synthesis/sct_generation/splits/task1_brain.csv
 git add Synthesis/sct_generation/splits/task1_brain.csv
 git commit -m "Split train/val/test du cerveau"
 git push</code></pre>
@@ -1348,8 +1348,8 @@ DOSE=1 bash run_all.sh test gray 2&gt;&amp;1 | tee test.log     <span class="c">
               <h3>Récupérer les résultats <span class="where-tag">ton PC</span></h3>
               <p>Les notes et les résultats de l'analyse ne contiennent aucune image patient : on peut les commiter.</p>
               <div class="code nolabel">
-<pre><code>scp student@100.106.248.35:/home/student/projets/groupe32/dev/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/Synthesis/results/judgements.csv Synthesis/results/
-scp -r student@100.106.248.35:/home/student/projets/groupe32/dev/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/Synthesis/results/analysis Synthesis/results/</code></pre>
+<pre><code>scp student@ADRESSE_STATION:/home/student/projets/groupe32/dev/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/Synthesis/results/judgements.csv Synthesis/results/
+scp -r student@ADRESSE_STATION:/home/student/projets/groupe32/dev/Project_LaTIM_Benchmarking_local_VLM_medical_synthesis_registration/Synthesis/results/analysis Synthesis/results/</code></pre>
               </div>
             </div>
           </li>

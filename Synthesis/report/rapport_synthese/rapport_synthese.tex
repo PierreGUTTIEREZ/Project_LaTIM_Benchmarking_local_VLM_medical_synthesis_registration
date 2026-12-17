@@ -1,0 +1,455 @@
+% Rapport du volet synthèse (campagne 2) · compiler avec XeLaTeX : latexmk -xelatex rapport_synthese.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{french}
+\usepackage[a4paper,margin=2.3cm,headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[font=small,labelfont=bf,labelsep=endash]{caption}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+
+\definecolor{bleu}{HTML}{1F6F8B}
+\definecolor{orange}{HTML}{C0621A}
+\definecolor{gris}{HTML}{6E6E6E}
+\newcommand{\vlm}[1]{\textcolor{orange}{#1}}
+\setlist{nosep,leftmargin=1.4em}
+\emergencystretch=3em
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.7em}{}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\textcolor{gris}{Projet 32 / Synthèse de CT}}
+\fancyhead[R]{\small\textcolor{gris}{Campagne 2 · rapport final}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\hypersetup{pdftitle={Juger un scanner synthétique avec un modèle vision-langage},pdfauthor={Projet 32, IMT Atlantique et LaTIM}}
+
+\begin{document}
+\thispagestyle{empty}
+\noindent{\large\bfseries Projet 32}\hfill{\large LaTIM / IMT Atlantique}
+\vspace{1.4cm}
+\begin{center}
+{\LARGE\bfseries Juger un scanner synthétique\\[2pt] avec un modèle vision-langage}\\[10pt]
+{\large Campagne 2 : sept VLM locaux face à cinq générateurs IRM → CT}\\[6pt]
+{\textcolor{gris}{SynthRAD 2023, cerveau \quad / \quad décembre 2026}}
+\end{center}
+\vspace{0.8cm}
+
+\section*{Résumé}
+Un scanner synthétique (sCT) prédit à partir d'une IRM peut sembler correct tout en s'écartant du vrai scanner de plusieurs dizaines d'unités Hounsfield (HU). Nous avons demandé à sept modèles vision-langage (VLM) exécutés en local de noter cinq sCT par patient, sans jamais leur montrer le vrai CT, puis comparé leurs notes à l'erreur réelle.
+
+\textbf{Données.} 180 patients du jeu SynthRAD 2023 (cerveau, trois hôpitaux). Cinq générateurs : notre U-Net, arrêté à 50 et à 100 époques, et trois modèles publiés (Li, Fu, Spadea). Le choix de l'affichage et de la consigne se fait sur 120 patients de validation ; le test, joué une seule fois, porte sur 60 patients, soit 300 sCT.
+
+\textbf{Meilleur juge.} Gemma 4 31B, avec la consigne de cohérence avec l'IRM et la fenêtre large, atteint une corrélation de rang de 0,54 [0,44 ; 0,64] entre sa note et l'erreur des cinq sCT d'un même patient. Il range bien 86 \% des paires dont l'erreur diffère d'au moins 10 HU. Les six autres modèles restent entre 0,05 et 0,27.
+
+\textbf{Limite principale.} Un juge qui ne regarde pas l'image et applique l'ordre moyen des générateurs fait mieux : 0,77 et 96 \% des paires. Gemma sépare bien un U-Net d'un modèle publié (86 \% des paires), mais pas deux sCT proches : 49 \% sous 10 HU d'écart, soit le hasard. Sur le seul U-Net 100, sa note ne suit pas l'erreur ($\rho = -0{,}15$).
+
+\textbf{Conclusion.} En l'état, un VLM local peut servir de premier filtre sur des défauts grossiers, sous relecture humaine, mais pas de contrôle qualité autonome. Sa note varie autant avec la présentation de l'image (fenêtre, consigne) qu'avec la qualité réelle du sCT.
+
+\vspace{0.5cm}
+\renewcommand{\contentsname}{Table des matières}
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Question et démarche}
+En radiothérapie guidée par IRM, le scanner nécessaire au calcul de dose peut être remplacé par un sCT prédit à partir de l'IRM. Vérifier un sCT demande normalement le vrai CT, que l'on n'a pas en routine. La question du projet est donc :
+
+\begin{quote}\itshape Un VLM exécuté en local, qui voit l'IRM et le sCT mais jamais le vrai CT, peut-il dire lequel de plusieurs sCT est le meilleur ?\end{quote}
+
+La campagne 1 avait montré qu'un VLM repère un sCT raté parmi des sCT corrects. La campagne 2 pose la question plus difficile, utile en pratique : départager plusieurs sCT \emph{tous corrects} d'un même patient.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=.9,transform shape,node distance=7mm and 9mm, box/.style={draw,rounded corners=3pt,minimum height=11mm,align=center,font=\small,inner sep=4pt},
+  vlm/.style={box,fill=orange!12,draw=orange}, ver/.style={box,fill=bleu!10,draw=bleu}, ar/.style={-{Latex[length=2.4mm]},thick}]
+\node[box] (irm) {IRM\\\scriptsize 3 coupes};
+\node[box,right=of irm] (gen) {Générateur\\\scriptsize U-Net ou publié};
+\node[box,right=of gen] (sct) {sCT\\\scriptsize 3 coupes};
+\node[vlm,right=of sct] (j) {VLM local\\\scriptsize 7 modèles};
+\node[box,right=of j] (n) {Note /100\\\scriptsize et explication};
+\node[ver,below=9mm of sct] (ct) {Vrai CT caché\\\scriptsize erreur en HU};
+\draw[ar] (irm)--(gen); \draw[ar] (gen)--(sct); \draw[ar] (sct)--(j); \draw[ar] (j)--(n);
+\draw[ar] (irm.north) to[bend left=22] node[above,font=\scriptsize]{l'IRM est aussi montrée} (j.north);
+\draw[ar,bleu,dashed] (sct)--(ct); \draw[ar,bleu,dashed] (ct.east) -| node[pos=.25,below,font=\scriptsize]{comparaison après coup} (n.south);
+\end{tikzpicture}
+\caption{Protocole. Le VLM note chaque sCT en voyant l'IRM et le sCT. Le vrai CT sert uniquement à mesurer l'erreur, après le jugement.}
+\end{figure}
+
+\paragraph{Principe de mesure.} Pour chaque patient, on compare le classement de ses cinq sCT par le VLM à leur classement par l'erreur réelle. Comparer les sCT d'un même patient neutralise l'anatomie, l'hôpital et la difficulté propre du cas : seule compte la qualité relative.
+
+\paragraph{Règle d'or.} Le choix de l'affichage, de la consigne et du modèle se fait sur la validation. Le test n'a été joué qu'une fois, avec la configuration choisie : la choisir après coup sur le test fausserait le résultat.
+
+%=====================================================================
+\section{Données et générateurs}
+\subsection{SynthRAD 2023}
+Les 180 patients du volet cerveau de SynthRAD 2023 (tâche 1, IRM → CT) viennent de trois hôpitaux (A, B, C). Chaque patient a une IRM T1 et un CT recalés. Le jeu est sous licence CC BY-NC 4.0. Nous l'avons découpé en 120 patients de validation et 60 de test, équilibrés par hôpital ; les patients de test n'avaient jamais été jugés par un VLM en campagne 1. Une sous-partie de 39 patients de validation sert à la phase 1.
+
+\subsection{Notre U-Net}
+Nous avons entraîné un U-Net 2D (BasicUNet de MONAI) qui prend une coupe axiale d'IRM et prédit la coupe de CT correspondante.
+\begin{itemize}
+\item \textbf{Architecture} : 4 niveaux, largeurs 32, 32, 64, 128, 256 et 32, environ 2,0 millions de paramètres, normalisation par instance.
+\item \textbf{Prétraitement} : l'IRM est divisée par son 99,5\textsuperscript{e} percentile dans le corps puis bornée entre 0 et 1 ; le CT est borné entre −1\,024 et +3\,000 HU puis normalisé.
+\item \textbf{Apprentissage} : perte L1, Adam au pas de $2\cdot10^{-4}$, lots de 16, 100 époques de 2\,000 coupes recadrées à 256 × 256 pixels, environ 6 min 40 s par réseau sur la RTX 5090.
+\item \textbf{Validation croisée à 5 groupes} : chaque réseau apprend sur 144 patients et prédit les 36 autres. Chaque patient est donc prédit par un U-Net qui ne l'a jamais vu. Les poids sont gardés à 50 et à 100 époques, ce qui donne deux générateurs proches.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.6\linewidth]{fig/apprentissage.pdf}
+\caption{Perte L1 d'entraînement des cinq U-Net, convertie en HU (axe logarithmique). Moyenne : 264,7 HU à la première époque, 40,6 à la 50\textsuperscript{e}, 34,2 à la 100\textsuperscript{e}. Cette perte porte sur des extraits d'images, fond d'air compris : elle n'est pas comparable à l'erreur de test.}
+\end{figure}
+
+\subsection{Les modèles publiés}
+Les trois modèles publiés de FedSynthCT-Brain (Li, Fu, Spadea), entraînés en apprentissage fédéré, sont appliqués tels quels via SlicerModalityConverter. Certains ont pu voir pendant leur entraînement des patients d'un des trois hôpitaux de SynthRAD : la colonne \texttt{maybe\_seen\_in\_training} des résultats le signale.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Générateur & MAE volume & MAE 3 coupes & SSIM & \multicolumn{3}{c}{MAE volume par hôpital}\\
+\cmidrule(l){5-7} & (HU) & (HU) & & A & B & C\\
+\midrule
+U-Net 100 époques & \textbf{96,3} & \textbf{86,4} & \textbf{0,816} & 97,0 & 106,7 & 85,2\\
+U-Net 50 époques & 102,2 & 91,3 & 0,806 & 105,6 & 112,5 & 88,5\\
+Li & 136,3 & 119,5 & 0,720 & 149,4 & 135,4 & 124,2\\
+Fu & 137,8 & 121,0 & 0,725 & 155,4 & 136,3 & 121,6\\
+Spadea & 138,9 & 123,0 & 0,725 & 153,7 & 136,3 & 126,7\\
+\bottomrule
+\end{tabular}
+\caption{Erreur des cinq générateurs sur les 60 patients de test. Sur les 180 patients, le U-Net atteint 95,6 HU à 100 époques et 100,9 HU à 50 époques, contre 133,6 à 136,2 HU pour les modèles publiés. La MAE sur les 3 coupes montrées au VLM sert de vérité dans la suite.}
+\label{tab:gen}
+\end{table}
+
+Deux familles se dégagent : nos U-Net (86 à 91 HU sur les coupes montrées) et les modèles publiés (119 à 123 HU), environ 30 HU plus haut. À l'intérieur de chaque famille, les écarts sont faibles : 5 HU entre les deux U-Net, 1 à 4 HU entre les modèles publiés.
+
+%=====================================================================
+\section{Ce que reçoit le VLM}
+\subsection{Les images}
+Pour un patient et un sCT, le VLM reçoit un seul message contenant six images PNG séparées de 512 pixels, décrites une à une dans la consigne (figure~\ref{fig:entrees}) :
+\begin{itemize}
+\item les 3 coupes axiales de l'IRM, prises à 35, 50 et 65 \% de la hauteur de la tête, donc non contiguës ;
+\item puis les 3 mêmes coupes du sCT ;
+\item aucune superposition, et jamais le vrai CT.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{cccccc}
+\includegraphics[width=.155\linewidth]{fig/a_mri0.png}&\includegraphics[width=.155\linewidth]{fig/a_mri1.png}&\includegraphics[width=.155\linewidth]{fig/a_mri2.png}&
+\includegraphics[width=.155\linewidth]{fig/a_sct0.png}&\includegraphics[width=.155\linewidth]{fig/a_sct1.png}&\includegraphics[width=.155\linewidth]{fig/a_sct2.png}\\
+\scriptsize Image 1 · IRM basse&\scriptsize Image 2 · IRM milieu&\scriptsize Image 3 · IRM haute&\scriptsize Image 4 · sCT bas&\scriptsize Image 5 · sCT milieu&\scriptsize Image 6 · sCT haut
+\end{tabular}
+\caption{Les six images d'un message (patient 1BA294, sCT du U-Net 100, fenêtre large).}
+\label{fig:entrees}
+\end{figure}
+
+\subsection{Quatre affichages du sCT}
+Un scanner n'est pas une photographie : il faut choisir quelle plage de HU va du noir au blanc. Nous avons comparé quatre affichages (figure~\ref{fig:fenetres}) :
+\begin{itemize}
+\item \textbf{large} : −1\,000 à +1\,000 HU, en gris ;
+\item \textbf{cerveau} : 0 à 80 HU, en gris ;
+\item \textbf{trois canaux} : une fenêtre par canal de couleur (rouge −1\,024 à +1\,024, vert −135 à +215, bleu 0 à 80 HU) ;
+\item \textbf{cerveau et os} : la fenêtre cerveau suivie de la fenêtre os (−500 à +1\,300 HU), soit 9 images par message.
+\end{itemize}
+
+\begin{figure}[H]\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{cccc}
+\includegraphics[width=.2\linewidth]{fig/w_large.png}&\includegraphics[width=.2\linewidth]{fig/w_cerveau.png}&\includegraphics[width=.2\linewidth]{fig/w_3canaux.png}&\includegraphics[width=.2\linewidth]{fig/w_os.png}\\
+\small Large&\small Cerveau&\small Trois canaux&\small Os
+\end{tabular}
+\caption{Le même sCT dans les quatre affichages (patient 1BA005).}
+\label{fig:fenetres}
+\end{figure}
+
+\subsection{Trois consignes}
+Toutes les consignes décrivent d'abord les six images, demandent une explication de 3 à 5 phrases (ce qui est correct, puis chaque défaut avec l'image, la région et la gravité), puis une note de 0 à 100 avec des repères (100 = indiscernable d'un vrai CT, 80 = défauts mineurs, 60 = défauts visibles, 40 = défauts majeurs, 20 ou moins = inutilisable). Elles diffèrent par ce qu'elles font vérifier :
+\begin{itemize}
+\item \texttt{mri\_consistency\_v1} : la cohérence avec l'IRM, coupe par coupe (os, air, ventricules, contours) ;
+\item \texttt{checklist\_v1} : une revue région par région (crâne, cerveau, ventricules, sinus, tissus mous, artefacts) ;
+\item \texttt{quality\_v1} : un examen « comme un radiologue », à la recherche de défauts subtils.
+\end{itemize}
+La réponse est imposée au format JSON (explication puis note), à température 0 et graine fixe (42), pour des réponses reproductibles. Une réponse invalide (coupée, sans note, erreur du serveur) est redemandée au plus deux fois, avec un rappel du format ; au test, toutes les réponses finales sont valides. Les textes complets sont en annexe~\ref{ann:consignes}.
+
+\subsection{Les sept juges}
+Neuf modèles de 27 à 36 milliards de paramètres étaient prévus, tous servis par Ollama sur la station du laboratoire (RTX 5090), sans réentraînement. Sept ont pu être évalués : Gemma 4 31B, Qwen 3.8 27B, Qwen 3.6 35B-A3B, Nemotron 3 Nano Omni 33B, Qwen3-VL 32B, Qwen3-VL 30B-A3B et MedGemma 27B. Muse Glimmer 30B a renvoyé des réponses vides et MiniCPM-V 4.7 n'a pas pu être lancé. Au total, 18\,795 jugements ont été collectés sur les trois phases.
+
+%=====================================================================
+\section{Mesures}
+\begin{itemize}
+\item \textbf{Corrélation à anatomie égale} (\texttt{spearman\_intra}, mesure principale) : pour chaque patient, corrélation de Spearman entre les notes de ses cinq sCT et l'opposé de leur erreur, puis moyenne sur les patients. 1 = classement parfait, 0 = aucun lien.
+\item \textbf{Paires bien classées} : sur les paires de sCT d'un même patient dont l'erreur diffère d'au moins 10 HU (344 paires au test), part des paires où le meilleur sCT reçoit la meilleure note ; une égalité compte pour moitié. 50 \% = hasard.
+\item \textbf{Intervalles à 95 \%} : par bootstrap sur les patients (1\,000 tirages), pour tenir compte du fait que les sCT d'un même patient ne sont pas indépendants.
+\item \textbf{AUROC} : capacité de la note à séparer les sCT « acceptables » (MAE sous 100 HU sur les coupes montrées) des autres ; 0,5 = hasard.
+\item \textbf{Juge sans image} : la référence qui note chaque sCT selon l'ordre moyen des générateurs (U-Net 100, U-Net 50, Li, Fu, Spadea), sans regarder l'image. Un VLM utile devrait faire mieux.
+\item \textbf{Erreur de référence} : la MAE en HU sur les 3 coupes montrées, entre le sCT et le vrai CT. Les corrélations avec la MAE du volume, le SSIM et la dose sont aussi calculées.
+\end{itemize}
+
+%=====================================================================
+\section{Choix de la configuration sur la validation}
+\subsection{Phase 1 : l'affichage}
+Les 7 modèles, avec la consigne \texttt{quality\_v1}, ont noté les 195 sCT de 39 patients dans les 4 affichages. L'affichage retenu est celui qui donne la meilleure corrélation moyenne sur les 7 modèles.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+& Large & Trois canaux & Cerveau & Cerveau et os\\
+\midrule
+Moyenne des 7 modèles & \textbf{0,22} & 0,19 & 0,18 & 0,17\\
+Gemma 4 31B & 0,54 & 0,42 & 0,39 & \textbf{0,57}\\
+\bottomrule
+\end{tabular}
+\caption{Phase 1, corrélation à anatomie égale selon l'affichage (39 patients). La fenêtre large est retenue. Le juge sans image atteint 0,76 sur ces patients.}
+\end{table}
+
+L'écart entre affichages est faible en moyenne, mais important pour un modèle donné : pour Gemma, passer de la fenêtre cerveau à la fenêtre cerveau et os fait passer la corrélation de 0,39 à 0,57.
+
+\subsection{Phase 2 : la consigne et le modèle}
+Avec la fenêtre large, les 7 modèles ont noté les 600 sCT des 120 patients de validation avec chacune des 3 consignes.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{llrr}
+\toprule
+Modèle & Consigne & Corrélation & Paires bien classées\\
+\midrule
+Gemma 4 31B & cohérence avec l'IRM & \textbf{0,61} & \textbf{87 \%}\\
+Gemma 4 31B & région par région & 0,57 & 82 \%\\
+Gemma 4 31B & qualité globale & 0,44 & 75 \%\\
+Qwen 3.8 27B & région par région & 0,42 & 76 \%\\
+Qwen 3.8 27B & cohérence avec l'IRM & 0,36 & 73 \%\\
+Nemotron 3 Nano Omni & région par région & 0,32 & 67 \%\\
+Qwen3-VL 32B & qualité globale & 0,26 & 64 \%\\
+\midrule
+\multicolumn{2}{l}{Juge sans image (ordre des générateurs)} & 0,78 & 95 \%\\
+\bottomrule
+\end{tabular}
+\caption{Phase 2, les sept meilleures combinaisons sur 21 (120 patients, 714 paires). Retenu pour le test : Gemma 4 31B avec la consigne de cohérence avec l'IRM.}
+\end{table}
+
+La consigne compte : pour Gemma, la corrélation passe de 0,44 à 0,61 selon la consigne. Les modèles ne réagissent pas tous de la même façon : Qwen 3.8 préfère la revue région par région. Pour comparer les modèles à armes égales, le test utilise la configuration retenue (fenêtre large, cohérence avec l'IRM) pour les sept.
+
+%=====================================================================
+\section{Résultats sur le test}
+\subsection{Classement des juges}
+\begin{figure}[H]\centering
+\includegraphics[width=.86\linewidth]{fig/classement_test.pdf}
+\caption{Corrélation à anatomie égale sur les 60 patients de test, avec son intervalle à 95 \%. En gris, le juge sans image ; en orange, le juge retenu sur la validation.}
+\label{fig:classement}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrrr}
+\toprule
+Juge & Corrélation [IC 95 \%] & Paires & AUROC & Note moyenne & Temps (s)\\
+\midrule
+Juge sans image & 0,77 [0,67 ; 0,85] & 96 \% & 0,75 & & \\
+\midrule
+Gemma 4 31B & \textbf{0,54} [0,44 ; 0,64] & \textbf{86 \%} & 0,66 & 27 & 16,8\\
+Qwen 3.8 27B & 0,27 [0,14 ; 0,40] & 70 \% & 0,53 & 48 & 10,0\\
+Qwen 3.6 35B-A3B & 0,25 [0,13 ; 0,37] & 65 \% & 0,56 & 25 & 8,6\\
+Nemotron 3 Nano Omni & 0,22 [0,10 ; 0,34] & 64 \% & 0,56 & 57 & 20,3\\
+Qwen3-VL 32B & 0,21 [0,09 ; 0,33] & 66 \% & 0,60 & 59 & 44,2\\
+Qwen3-VL 30B-A3B & 0,09 [−0,03 ; 0,20] & 54 \% & 0,47 & 63 & 9,5\\
+MedGemma 27B & 0,05 [−0,06 ; 0,15] & 52 \% & 0,51 & 66 & 3,2\\
+\bottomrule
+\end{tabular}
+\caption{Test (60 patients, 300 sCT, 344 paires d'au moins 10 HU). Toutes les réponses sont valides. Temps : moyenne par requête sur la RTX 5090 ; Gemma occupe 19,7 Go de mémoire graphique.}
+\label{tab:test}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Gemma 4 est nettement devant} les six autres modèles : l'écart de corrélation va de +0,27 [+0,15 ; +0,40] face à Qwen 3.8 à +0,49 [+0,33 ; +0,65] face à MedGemma. Tous ces intervalles excluent zéro.
+\item \textbf{Mais il reste derrière le juge sans image} : −0,22 [−0,29 ; −0,15]. Ranger les sCT selon leur générateur, sans regarder l'image, fait mieux que le meilleur VLM.
+\item \textbf{Le modèle médical est le moins bon.} MedGemma donne presque toujours la même note (66 ± 4) et ne classe pas mieux que le hasard.
+\item \textbf{Les notes sont sévères et peu étalées} : Gemma donne en moyenne 27/100 à des sCT pourtant tous utilisables.
+\end{itemize}
+
+\subsection{Les grands écarts se voient, les petits non}
+\begin{figure}[H]\centering
+\includegraphics[width=.72\linewidth]{fig/ecarts.pdf}
+\caption{Gemma 4, test : part des 600 paires d'un même patient bien classées, selon l'écart d'erreur entre les deux sCT.}
+\label{fig:ecarts}
+\end{figure}
+La réussite de Gemma dépend de l'écart réel entre les deux sCT (figure~\ref{fig:ecarts}). Sous 10 HU, il range bien 49 \% des paires, soit le hasard ; au-delà de 50 HU, 94 \%. Le même constat se lit selon le type de paire :
+\begin{itemize}
+\item un U-Net contre un modèle publié (360 paires, environ 30 HU d'écart) : 86 \% de bons classements ;
+\item deux modèles publiés entre eux (180 paires) : 48 \% ;
+\item les deux U-Net entre eux (60 paires) : 44 \%.
+\end{itemize}
+Gemma sait donc reconnaître une famille de générateurs plus fidèle, mais pas départager deux sCT de qualité voisine.
+
+\subsection{À générateur fixé, aucun tri}
+\begin{figure}[H]\centering
+\includegraphics[width=.6\linewidth]{fig/unet100.pdf}
+\caption{Les 60 sCT du U-Net 100 au test : erreur réelle et note de Gemma 4. Aucune tendance ; les deux cas cerclés sont la plus petite et la plus grande erreur.}
+\label{fig:u100}
+\end{figure}
+En ne gardant qu'un générateur, le U-Net 100, on regarde si la note distingue ses bons sCT de ses mauvais d'un patient à l'autre (figure~\ref{fig:u100}). Ce n'est pas le cas : la corrélation de rang vaut −0,15 ($p = 0{,}26$) pour Gemma. Les deux extrêmes reçoivent la même note, 10/100 : 1BC036, le meilleur (49 HU), et 1BA141, le pire (162 HU). Les six autres juges vont de −0,34 (Qwen 3.8, $p = 0{,}009$, donc à l'envers) à +0,04. Nous n'avons pas tracé de droite de régression : elle suggérerait une tendance qui n'existe pas.
+
+Comparer des patients différents mêle toutefois l'anatomie, l'hôpital et la difficulté du cas : cette analyse ne mesure pas l'effet du générateur seul, d'où l'intérêt de la mesure à anatomie égale.
+
+\subsection{50 ou 100 époques : indiscernables}
+Le U-Net à 100 époques est meilleur que celui à 50 époques chez 52 patients sur 60, mais de 5,5 HU seulement en moyenne. Gemma préfère le 100 dans 18 cas, donne la même note dans 11 cas et préfère le 50 dans 31 cas. Pour un écart réel aussi faible, la note bouge de 18,4 points en moyenne (17,5 en médiane) : c'est surtout du bruit.
+
+\subsection{Par hôpital}
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+Juge & Hôpital A & Hôpital B & Hôpital C & Sans C\\
+\midrule
+Gemma 4 31B & 0,58 & 0,46 & 0,59 & 0,52\\
+Juge sans image & 0,85 & 0,62 & 0,83 & 0,73\\
+\bottomrule
+\end{tabular}
+\caption{Corrélation à anatomie égale par hôpital (test). Retirer l'hôpital C, que des modèles publiés ont pu voir à l'entraînement, ne change pas la conclusion.}
+\end{table}
+
+\subsection{Et la dose ?}
+Faute de plans cliniques dans SynthRAD, un plan simplifié (cible sphérique) a été optimisé sur le vrai CT avec pyRadPlan, en photons et en protons, puis recalculé sur chaque sCT. On mesure le taux de réussite gamma (2 \%/2 mm) et les écarts de dose.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+Corrélation à anatomie égale avec & MAE volume & SSIM & Gamma photons & Gamma protons\\
+\midrule
+Gemma 4 31B & 0,62 & 0,64 & 0,59 & 0,11\\
+Juge sans image & 0,83 & 0,70 & 0,59 & 0,03\\
+\bottomrule
+\end{tabular}
+\caption{La note de Gemma suit le gamma en photons aussi bien que l'ordre des générateurs (0,59). En protons, ni l'un ni l'autre ne suit le gamma : sur ce plan simplifié, les écarts de dose en protons ne s'ordonnent pas comme l'erreur en HU.}
+\end{table}
+
+\subsection{Garder le sCT préféré}
+Si l'on garde, pour chaque patient, le sCT que Gemma note le mieux, l'erreur moyenne des sCT gardés est de 100,1 HU, contre 108,2 HU en en tirant un au hasard et 84,6 HU en gardant toujours le meilleur. Gemma réalise ainsi 34 \% du gain possible ; le juge sans image en réalise 56 \% (95,0 HU).
+
+%=====================================================================
+\section{Une note sensible à la présentation}
+\begin{figure}[H]\centering
+\includegraphics[width=.78\linewidth]{fig/robustesse.pdf}
+\caption{Écart médian de note quand on change un seul élément. Le premier compare les modèles entre eux (test, 300 sCT) ; la fenêtre, la phase 1 (195 sCT, consigne de qualité globale) ; la consigne, la phase 2 (600 sCT) ; les deux U-Net, Gemma au test.}
+\label{fig:rob}
+\end{figure}
+Nous n'avons pas fait de test de perturbations contrôlées (bruit, flou, décalage), faute de temps. Les variations déjà présentes dans nos données en donnent une idée (figure~\ref{fig:rob}) :
+\begin{itemize}
+\item à image identique, changer de fenêtre déplace la note de 20 points en médiane, et changer de consigne de 10 points ;
+\item entre deux sCT presque identiques (les deux U-Net), la note varie de 17,5 points ;
+\item d'un modèle à l'autre, pour la même image, l'écart médian atteint 55 points.
+\end{itemize}
+La note dépend donc autant de la façon de présenter l'image que de sa qualité réelle. Tout juge de ce type doit être validé dans son format exact.
+
+%=====================================================================
+\section{Analyse qualitative}
+\subsection{Ce que le juge sait faire}
+Sur les 300 explications de Gemma au test, la plupart citent des structures pertinentes : le crâne (98 \%), les ventricules (75 \%), une lésion, une masse ou une cavité (70 \%), les sinus (55 \%), plus rarement les mastoïdes (17 \%) et les sillons (11 \%). Les défauts signalés se vérifient souvent à l'image. Chez le patient 1BA151, qui présente une masse sur l'IRM, Gemma la décrit et relève les artefacts en blocs du sCT de Li (figure~\ref{fig:exemples}, en haut).
+
+\subsection{Le piège du cerveau « homogène »}
+Le reproche le plus fréquent est un cerveau gris uniforme, sans détail interne : on le trouve dans 79 \% des explications de Gemma, 96 \% pour Qwen 3.8, 99 \% pour Qwen 3.6, 66 \% pour Nemotron, 39 \% pour Qwen3-VL 32B, 22 \% pour Qwen3-VL 30B et 8 \% pour MedGemma. Or, en fenêtre large, même le vrai CT montre un cerveau presque uniforme : c'est normal en scanner. Le patient 1BC036 l'illustre (figure~\ref{fig:exemples}, en bas) : son sCT est le meilleur du test (49 HU), mais Gemma lui donne 10/100 en le décrivant comme une masse grise sans relief.
+
+\begin{figure}[H]\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{ccc}
+\includegraphics[width=.24\linewidth]{fig/q_mri.png}&\includegraphics[width=.24\linewidth]{fig/q_ct.png}&\includegraphics[width=.24\linewidth]{fig/q_sct.png}\\
+\small 1BA151 · IRM, masse centrale&\small Vrai CT (jamais montré)&\small sCT de Li · 165 HU\\[4pt]
+\includegraphics[width=.24\linewidth]{fig/e1_mri.png}&\includegraphics[width=.24\linewidth]{fig/e1_ct.png}&\includegraphics[width=.24\linewidth]{fig/e1_sct.png}\\
+\small 1BC036 · IRM&\small Vrai CT, fenêtre large&\small sCT U-Net 100 · 49 HU · 10/100
+\end{tabular}
+\caption{En haut, un cas où le juge est utile : la masse et les artefacts du sCT de Li sont décrits. En bas, le piège : le vrai CT est lui aussi uniforme en fenêtre large, et le meilleur sCT du test reçoit 10/100.}
+\label{fig:exemples}
+\end{figure}
+
+\paragraph{Piste non explorée.} Une consigne guidée pourrait rappeler au modèle qu'en scanner le parenchyme cérébral normal paraît presque homogène, et lui demander de ne pas pénaliser ce manque de contraste fin. Cette modification n'a pas été évaluée.
+
+%=====================================================================
+\section{Réponses aux remarques de la revue}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{5.2cm}X}
+\toprule
+Remarque & Réponse\\
+\midrule
+U-Net : perte, détails, code & Section 2.2 ; code dans \texttt{Synthesis/sct\_generation/} (\texttt{model.py}, \texttt{train.py}).\\
+Fenêtrage, canaux, RGB & Section 3.2 et figure~\ref{fig:fenetres}.\\
+Comment les images sont données & Section 3.1 : 6 images séparées, coupes non contiguës, pas de superposition.\\
+Montrer les consignes & Section 3.3 et annexe~\ref{ann:consignes}.\\
+Robustesse à de petites altérations & Section 7 : pas de perturbations contrôlées ; variations mesurées par fenêtre, consigne et modèle.\\
+Le VLM sépare-t-il les bons et mauvais sCT du U-Net 100 ? & Non : $\rho = -0{,}15$, section 6.3.\\
+50 contre 100 époques & Non distingués, section 6.4.\\
+Pas de régression linéaire & Retirée, figure~\ref{fig:u100}.\\
+Analyse qualitative, ce que le VLM sait faire & Section 8.\\
+Cerveau « homogène » pénalisé & Section 8.2, piste de consigne guidée.\\
+\bottomrule
+\end{tabularx}
+\caption{Les remarques de la dernière revue et où elles sont traitées.}
+\end{table}
+
+%=====================================================================
+\section{Limites}
+\begin{itemize}
+\item \textbf{Trois coupes seulement.} Le juge voit 3 coupes sur une centaine ; un défaut ailleurs dans le volume lui échappe. La vérité utilisée est donc l'erreur sur ces 3 coupes.
+\item \textbf{Une seule exécution par requête.} À température 0, la réponse est reproductible, mais nous n'avons pas mesuré la variabilité du modèle avec d'autres graines ou d'autres formulations proches.
+\item \textbf{Des sCT tous corrects.} Les cinq générateurs donnent des sCT utilisables ; un sCT franchement raté serait plus facile à repérer (campagne 1).
+\item \textbf{Modèles publiés et données vues.} Certains modèles publiés ont pu voir des patients de SynthRAD ; l'analyse sans l'hôpital C ne change pas la conclusion.
+\item \textbf{Dose simplifiée.} Le plan à cible sphérique n'est pas un plan clinique.
+\item \textbf{Analyse des textes approchée.} Les pourcentages de la section 8 reposent sur des recherches de mots-clés en anglais, sans relecture par un radiologue.
+\item \textbf{Deux modèles absents.} Muse Glimmer et MiniCPM-V, prévus, n'ont pas pu être évalués en synthèse.
+\end{itemize}
+
+\section{Conclusion et perspectives}
+Sur ce banc d'essai, le meilleur VLM local, Gemma 4 31B, juge mieux que les six autres, voit les défauts grossiers et en parle avec des mots pertinents. Il ne départage pas deux sCT proches, ne trie pas les sCT d'un même générateur et reste en dessous d'une règle simple qui ne regarde pas l'image. Sa note dépend fortement de la fenêtre, de la consigne et du modèle.
+
+\paragraph{Recommandations.}
+\begin{itemize}
+\item Utiliser un VLM comme \textbf{premier filtre}, jamais comme juge final : relecture humaine obligatoire.
+\item Le faire tourner \textbf{en local} : une RTX 5090 suffit, aucune donnée patient ne sort.
+\item \textbf{Valider le format exact} (fenêtre, couleurs, coupes, consigne) avant tout usage.
+\item Garder \textbf{un juge simple de référence}, évalué sur des patients mis de côté.
+\end{itemize}
+
+\paragraph{Pistes.} Une consigne guidée sur l'aspect normal du cerveau en CT ; des perturbations contrôlées pour mesurer la robustesse ; comparer deux sCT plutôt que les noter séparément, et répéter la question ; montrer davantage de coupes ; spécialiser un modèle par un apprentissage léger sur ses représentations internes.
+
+%=====================================================================
+\appendix
+\section{Consignes envoyées au VLM}\label{ann:consignes}
+Chaque consigne commence par la description des images :
+\begin{quote}\small\ttfamily\raggedright
+You are given 6 images of the same patient's head, in this order: Image 1: MRI, lower slice. Image 2: MRI, middle slice. Image 3: MRI, upper slice. Image 4: generated CT, wide window (-1000 to +1000 HU), lower slice. Image 5: generated CT, wide window (-1000 to +1000 HU), middle slice. Image 6: generated CT, wide window (-1000 to +1000 HU), upper slice.
+\end{quote}
+Puis vient la partie propre à chaque consigne.
+
+\paragraph{\texttt{mri\_consistency\_v1} (retenue).}
+{\small\ttfamily\raggedright The generated CT was produced by an AI model from this MRI, and must describe exactly the same anatomy. Check, slice by slice, whether the generated CT is consistent with the MRI: skull and bone where the MRI shows them, with a realistic density and thickness; dark air in the sinuses, mastoid cells and airways wherever the MRI shows air; ventricles and other fluid spaces with the same size, shape and position as on the MRI; brain and soft tissue boundaries that follow the MRI. Also note any artifact.\par}
+
+\paragraph{\texttt{checklist\_v1}.}
+{\small\ttfamily\raggedright The generated CT was produced by an AI model from this MRI. Check each region in turn: (1) skull: continuous cortical bone, realistic thickness and brightness; (2) brain: homogeneous soft-tissue density, plausible grey and white matter, sulci; (3) ventricles and cerebrospinal fluid: dark, with the right size and shape, matching the MRI; (4) sinuses and airways: dark air where the MRI shows it; (5) scalp and soft tissue; (6) artifacts: noise, stripes, checkerboard patterns, blur.\par}
+
+\paragraph{\texttt{quality\_v1}.}
+{\small\ttfamily\raggedright The generated CT was produced by an AI model from this MRI. Examine it carefully, as a radiologist would, comparing it with what a real head CT looks like and with the anatomy visible on the MRI. Look for subtle defects as well as obvious ones: blur or loss of fine detail, unrealistic noise or texture, checkerboard or stripe patterns, wrong densities (bone too dark, brain too bright or too dark, air not dark enough), missing, duplicated or distorted structures, and anatomy that does not match the MRI.\par}
+
+\paragraph{Fin commune.}
+{\small\ttfamily\raggedright First write a short assessment (3 to 5 sentences): say what looks correct, then describe each defect you see, naming the image number, the region (skull, brain, ventricles, sinuses, soft tissue) and how severe it is. Even if the CT is good, say what keeps it from being perfect. Then give a score from 0 to 100 for the generated CT: 100 = indistinguishable from a real CT; 80 = minor defects only; 60 = noticeable defects; 40 = major defects; 20 or less = unusable.\par}
+
+\section{Reproduire les résultats}
+\begin{itemize}
+\item \textbf{Code} : dépôt GitHub du projet, dossier \texttt{Synthesis/}. \texttt{sct\_generation/} produit les sCT et le banc d'essai ; \texttt{pipeline/} fait noter les sCT par les VLM et calcule les analyses.
+\item \textbf{Une commande} : \texttt{bash run\_all.sh} lance toute la campagne sur la station \texttt{latim5090} (environ 4 jours) ; \texttt{bash run\_all.sh plan} affiche ce qui reste à faire.
+\item \textbf{Résultats} : \texttt{Synthesis/results/v2/} (jugements et analyses des phases 1, 2 et test ; \texttt{leaderboard.csv} d'abord).
+\item \textbf{Explorer les réponses} : le site du projet montre, pour chaque patient, les images, les 18\,795 notes et explications et la vraie erreur.
+\item \textbf{Chiffres de ce rapport} : \texttt{analyse.py} et \texttt{make\_figures.py}, à côté de ce fichier, les recalculent à partir des données du site et des analyses de \texttt{results/v2/}.
+\end{itemize}
+
+\section{Références}
+\begin{itemize}
+\item A. Thummerer, E. van der Bijl, M. Maspero \emph{et al.}, \emph{SynthRAD2023 Grand Challenge dataset}, Medical Physics, 2023. Données : doi 10.5281/zenodo.7260705, licence CC BY-NC 4.0.
+\item FedSynthCT-Brain (modèles Li, Fu, Spadea), utilisés via SlicerModalityConverter : \url{https://github.com/ciroraggio/SlicerModalityConverter}.
+\item MONAI, \emph{Medical Open Network for AI} (BasicUNet).
+\item pyRadPlan, pour les plans de dose : \url{https://github.com/e0404/pyRadPlan}.
+\item Ollama, pour servir les modèles en local.
+\end{itemize}
+\end{document}

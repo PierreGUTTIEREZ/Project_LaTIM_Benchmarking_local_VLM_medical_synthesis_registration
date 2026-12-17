@@ -1,0 +1,7 @@
+
+# Archives lourdes (copies locales, non versionnees)
+*.tar
+*.tar.gz
+*.zip
+site_images.zip
+campagne2.tar

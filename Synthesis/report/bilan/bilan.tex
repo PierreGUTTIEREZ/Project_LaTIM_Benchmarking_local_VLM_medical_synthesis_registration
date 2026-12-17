@@ -1,0 +1,304 @@
+% Bilan des tests : une IA peut-elle juger un scanner synthétique ?
+% Compilation : latexmk -xelatex bilan.tex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{french}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,format=plain}
+\usepackage{enumitem}
+\setlist{itemsep=3pt,topsep=4pt}
+\usepackage{xcolor}
+\definecolor{accent}{HTML}{1F5FAD}
+\definecolor{fond}{HTML}{F5F7FA}
+\definecolor{gris}{HTML}{555555}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries\color{accent}}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\newtcolorbox{resume}{colback=fond,colframe=accent,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,top=6pt,bottom=6pt,breakable}
+
+\title{\bfseries Une IA peut-elle juger un scanner synthétique ?\\[2pt]\large Bilan de nos tests}
+\author{Volet Synthèse — projet LaTIM, benchmark de VLM locaux}
+\date{17 novembre 2026}
+
+\begin{document}
+\maketitle
+
+% ---------------------------------------------------------------------------
+\begin{resume}
+\textbf{Oui, à condition de bien lui montrer l'image.} Avec l'IRM et 3 coupes du scanner synthétique
+affichées en fenêtre « cerveau », le modèle Qwen3.8 classe les scanners synthétiques dans un ordre proche de
+celui de l'erreur réellement mesurée : corrélation de \textbf{0,68} (0 = au hasard, 1 = parfait).
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Ce qu'on a fait.} Pour 27 patients, on a fabriqué 10 scanners synthétiques de qualité connue
+        chacun. Chaque sCT est montré en une seule image (l'IRM en haut, 3 coupes du sCT en bas) et noté de 0
+        à 100 par 5 IA qui tournent en local, avec 3 affichages et 5 consignes : 75 combinaisons, 20\,250 notes,
+        15 h de calcul.
+  \item \textbf{L'affichage compte plus que la consigne.} En fenêtre cerveau, Qwen3.8 obtient entre 0,61 et 0,68
+        avec chacune des 5 consignes ; en fenêtre large, le même modèle tombe autour de 0.
+  \item \textbf{Les petits modèles ne suffisent pas.} MedGemma 4B, LLaVA 7B et WeVisOne 4B ne dépassent jamais 0,27.
+  \item \textbf{Ce qui reste à faire.} Ces 0,68 viennent des patients de réglage (validation) : il faut les
+        confirmer une seule fois sur les patients de test avant de les annoncer comme résultat final.
+\end{itemize}
+\end{resume}
+
+% ---------------------------------------------------------------------------
+\section{Le problème}
+
+Un scanner synthétique n'est utile que s'il est fidèle, et en clinique on n'a justement pas le vrai scanner pour
+le vérifier.
+
+En radiothérapie guidée par IRM, l'IRM montre très bien les tissus mous mais ne donne pas la densité des tissus,
+indispensable pour calculer la dose. Une IA fabrique donc un scanner (CT) à partir de l'IRM : c'est le
+\textbf{scanner synthétique (sCT)}. S'il se trompe (os mal placé, air des sinus absent, cerveau trop dense), la
+dose calculée est fausse.
+
+Aujourd'hui, on mesure la qualité d'un sCT en le comparant au vrai CT du patient, ce qui est impossible en
+routine. Notre question : \textbf{une IA qui lit des images (un VLM) peut-elle juger seule la qualité d'un sCT},
+comme un radiologue qui regarde l'image ? Les modèles tournent en local, sur la station du laboratoire.
+
+\begin{table}[h]
+\centering\small
+\caption{Les mots à connaître.}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{3.3cm}L@{}}
+\toprule
+Mot & En clair \\
+\midrule
+IRM & Imagerie par résonance magnétique : bon contraste des tissus mous, pas de densité \\
+CT (scanner) & Image en rayons X dont chaque pixel donne une densité, en HU \\
+sCT & Scanner synthétique : un CT fabriqué par une IA à partir de l'IRM \\
+HU (Hounsfield) & Échelle de densité : air $-1000$, eau 0, cerveau environ 30 à 40, os jusqu'à $+1000$ et plus \\
+MAE & Erreur moyenne, en HU, entre le sCT et le vrai CT : plus elle est basse, meilleur est le sCT \\
+Fenêtre & Plage de HU affichée du noir au blanc. Une fenêtre étroite (0 à 80 HU, « cerveau ») fait ressortir de petits écarts de densité \\
+VLM & Modèle de langage qui voit les images : on lui donne une image et une consigne, il répond en texte \\
+Prompt (consigne) & Le texte qu'on envoie au VLM avec l'image \\
+Gamma, DVH & Mesures qui comparent les doses calculées sur le sCT et sur le vrai CT \\
+Validation, test & Deux groupes de 27 patients : on règle tout sur la validation, puis on vérifie une seule fois sur le test \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Ce qu'on a construit}
+
+Pour savoir si un juge a raison, il faut des sCT dont on connaît déjà la qualité : on les a fabriqués nous-mêmes,
+du très mauvais au très bon (\autoref{fig:pipeline}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=gray!70,rounded corners=3pt,align=left,inner sep=6pt,minimum width=4.6cm,minimum height=1.55cm,text width=4.3cm},
+  main/.style={box,draw=accent,fill=accent!10,line width=1pt},
+  hidden/.style={box,dashed,fill=gray!10},
+  arr/.style={-{Stealth[length=6pt]},draw=gray!80,line width=0.8pt},
+  node distance=0.55cm and 0.55cm]
+\node[box] (data) {\textbf{Données SynthRAD2023}\\\textcolor{gris}{IRM + vrai CT, 180 patients}\\\textcolor{gris}{27 validation, 27 test}};
+\node[box,right=of data] (gen) {\textbf{10 générateurs de sCT}\\\textcolor{gris}{U-Net à 7 stades}\\\textcolor{gris}{+ Li, Fu, Spadea (publiés)}};
+\node[box,right=of gen] (sct) {\textbf{270 sCT par groupe}\\\textcolor{gris}{qualité volontairement variée}\\\textcolor{gris}{erreur de 101 à 248 HU}};
+\node[box,below=of sct] (img) {\textbf{Image affichée}\\\textcolor{gris}{IRM + 3 coupes du sCT}\\\textcolor{gris}{aucun texte, aucun vrai CT}};
+\node[main,below=of gen] (vlm) {\textbf{VLM + consigne}\\5 modèles locaux (Ollama)\\réponse au format imposé};
+\node[box,below=of data] (note) {\textbf{Note sur 100}\\\textcolor{gris}{+ une justification en texte}\\\textcolor{gris}{20\,250 notes en tout}};
+\node[box,below=of note] (ana) {\textbf{Analyse}\\\textcolor{gris}{note comparée à l'erreur}\\\textcolor{gris}{$\rightarrow$ classement des juges}};
+\node[hidden,below=of img,minimum width=9.75cm,text width=9.45cm,xshift=-2.575cm] (mes) {\textbf{Mesures contre le vrai CT}\\\textcolor{gris}{MAE (image), gamma et DVH (dose)}\\\textcolor{gris}{jamais montrées au VLM, rattachées à la note après coup}};
+\draw[arr] (data) -- (gen); \draw[arr] (gen) -- (sct); \draw[arr] (sct) -- (img);
+\draw[arr] (img) -- (vlm); \draw[arr] (vlm) -- (note); \draw[arr] (note) -- (ana);
+\draw[arr] (mes.west) -- (ana.east);
+\draw[arr] (sct.east) -- ++(0.35,0) |- (mes.east);
+\end{tikzpicture}
+\caption{Le VLM note chaque sCT sans jamais voir le vrai CT.}
+\label{fig:pipeline}
+\end{figure}
+
+Les données viennent de SynthRAD2023 (tâche « cerveau ») : 180 patients de 3 hôpitaux, chacun avec une IRM et son
+vrai CT. On les répartit par patient : 126 pour entraîner notre propre générateur, 27 pour les réglages
+(validation), 27 pour la vérification finale (test).
+
+Pour obtenir des sCT de qualité variée, on a gardé notre réseau U-Net à 7 stades de son entraînement (après 1, 2,
+5, 10, 20, 50 et 100 passages sur les données) et ajouté 3 modèles publiés (Li, Fu, Spadea). Chaque patient a
+ainsi 10 sCT, dont l'erreur moyenne va de 101 HU (U-Net le plus entraîné) à 248 HU (U-Net après un seul passage).
+
+% ---------------------------------------------------------------------------
+\section{Ce qu'on montre aux VLM}
+
+Le VLM ne reçoit qu'une image et une consigne : il ne voit jamais le vrai CT ni les mesures d'erreur, qu'on
+rattache à sa note seulement après, pour l'analyse.
+
+\textbf{Une image par sCT : l'IRM et 3 coupes.} On prend 3 coupes horizontales de chaque sCT, à 35\,\%, 50\,\%
+et 65\,\% de la hauteur de la tête. Le VLM reçoit une seule image de 6 cases : les 3 coupes de l'IRM en haut,
+les 3 mêmes coupes du sCT en bas. Il juge donc tout le scanner d'un coup et peut comparer chaque coupe à son IRM,
+comme en clinique où l'IRM est toujours disponible. Le sCT y est affiché de 3 façons
+(\autoref{fig:affichages}) : fenêtre large ($-1000$ à $+1000$ HU), fenêtre cerveau (0 à 80 HU) ou couleur
+(3 fenêtres dans le rouge, le vert et le bleu, comme le recommande Google pour MedGemma). Cela fait 270 images
+par affichage.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/affichages.png}
+\caption{Une même coupe, trois affichages (sCT du U-Net le plus entraîné). En fenêtre large, le cerveau est un
+aplat gris où l'on devine à peine les ventricules. En fenêtre cerveau, les sillons, les ventricules et les écarts
+de densité apparaissent : c'est ce qui permet au juge de repérer un cerveau mal reproduit.}
+\label{fig:affichages}
+\end{figure}
+
+\textbf{Les 5 consignes.} Toutes décrivent d'abord l'image (IRM en haut, scanner en bas, 3 hauteurs), puis
+demandent une note de 0 à 100 et une courte justification. Le format de réponse est imposé au modèle, qui renvoie
+donc toujours une note exploitable.
+
+\begin{table}[h]
+\centering\small
+\caption{Les 5 consignes testées.}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{3.6cm}L@{}}
+\toprule
+Consigne & Ce qu'elle demande \\
+\midrule
+Réalisme & Le scanner est-il réaliste et cohérent entre les 3 hauteurs ? \\
+Cohérence avec l'IRM & L'os, l'air des sinus et le cerveau sont-ils au bon endroit par rapport à l'IRM ? \\
+Barème & Une grille par tranches de 20 points, avec les points à regarder sur un crâne \\
+Défauts & Partir de 100 et retirer des points pour chaque défaut trouvé \\
+Neutre & « Notez la qualité du scanner », sans parler d'IA ni de défauts \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/irm_3_coupes.png}
+\caption{Ce que voit le VLM, pour trois sCT du même patient (patient de validation 1BA014). Il reçoit à chaque
+fois deux lignes : l'IRM en haut et un seul sCT en bas ; on les a réunis ici pour comparer. Les notes de Qwen3.8
+(consigne « barème ») suivent l'erreur : 78 pour le sCT très réussi, 52 pour le moyen, dont le cerveau est trop
+sombre (trop peu dense), et 25 pour le raté, dont la texture est désordonnée et les ventricules blancs au lieu de
+noirs. Données : SynthRAD2023 (Thummerer et al., 2023).}
+\label{fig:irm3}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Comment on juge un juge}
+
+Un bon juge donne les meilleures notes aux sCT qui ont la plus petite erreur. On le vérifie en comparant ses notes
+à la MAE mesurée, qu'il n'a jamais vue, avec quatre mesures.
+
+\begin{table}[h]
+\centering\small
+\caption{Les quatre mesures de la qualité d'un juge.}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm}LL@{}}
+\toprule
+Mesure & La question posée & Comment la lire \\
+\midrule
+Corrélation (Spearman) & Le classement par notes suit-il le classement par erreur ? & 0 = au hasard, 1 = même classement, négatif = à l'envers. Au-dessus de 0,5, le lien est fort \\
+Corrélation à anatomie égale & Pour un même patient, classe-t-il bien ses 10 sCT entre eux ? & La plus exigeante : le juge ne peut pas s'aider de la difficulté de la tête \\
+AUROC & Sépare-t-il les sCT acceptables (MAE sous 100 HU) des autres ? & 0,5 = pile ou face, 1 = séparation parfaite \\
+Gain de filtrage & Si on garde la moitié la mieux notée, l'erreur baisse-t-elle ? & 0\,\% = pas mieux qu'au hasard, 100\,\% = aussi bien qu'un tri parfait \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{La marge d'erreur.} Avec 27 patients, chaque chiffre a une incertitude. On la calcule en tirant 1000 fois
+au sort un nouveau groupe de 27 patients parmi les nôtres (bootstrap) : l'intervalle entre crochets, par exemple
+0,68 [0,58 ; 0,75], contient la vraie valeur avec 95\,\% de confiance.
+
+\textbf{La règle du jeu.} Tous les réglages (modèle, affichage, consigne) se choisissent sur les 27 patients de
+validation. Les 27 patients de test ne servent qu'une fois, à la fin, pour vérifier que le choix tient sur des
+patients jamais vus.
+
+% ---------------------------------------------------------------------------
+\section{Résultats}
+
+Avec la fenêtre cerveau, Qwen3.8 atteint 0,68 avec la consigne « barème », et au moins 0,61 avec chacune des
+5 consignes. Aucun autre modèle ne dépasse 0,46 (\autoref{fig:resultats}). La campagne a testé 75 combinaisons sur
+les 27 patients de validation : 20\,250 notes en 15 h de calcul, avec seulement 5 réponses inexploitables.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/resultats.pdf}
+\caption{En fenêtre cerveau, Qwen3.8 atteint 0,64 en moyenne sur les 5 consignes. Corrélation entre la note et
+l'erreur du sCT, 270 sCT de validation, image IRM + 3 coupes. Un point par consigne ; trait vertical : moyenne
+des 5 consignes.}
+\label{fig:resultats}
+\end{figure}
+
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{L'affichage compte plus que la consigne.} Pour Qwen3.8, passer de la fenêtre large à la fenêtre
+        cerveau fait passer la moyenne de $-0{,}04$ à 0,64. Changer de consigne ne la fait bouger que de 0,61 à 0,68.
+  \item \textbf{La fenêtre cerveau aide aussi Gemma 4} (moyenne 0,32, jusqu'à 0,46), mais pas les petits modèles :
+        MedGemma 4B, LLaVA 7B et WeVisOne 4B restent sous 0,27.
+  \item \textbf{MedGemma 4B ne sait pas lire cette image.} Il donne presque toujours la même note (écart type de
+        0,3 à 4 points sur 100) : il ne fait plus la différence entre les sCT.
+\end{itemize}
+
+\begin{table}[h]
+\centering\small
+\caption{Le meilleur juge en détail : Qwen3.8, fenêtre cerveau, consigne « barème ».}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}p{4.6cm}L@{}}
+\toprule
+Mesure & Résultat & En clair \\
+\midrule
+Corrélation avec l'erreur & 0,68 [0,58 ; 0,75] & Lien fort \\
+À anatomie égale & 0,65 & Il classe bien les 10 sCT d'un même patient \\
+AUROC (sCT acceptable ou non) & 0,81 & 8 fois sur 10, il note mieux un bon sCT qu'un mauvais \\
+Filtrage (garder la moitié la mieux notée) & 105 HU, contre 136 au hasard et 94,5 pour un tri parfait & 75\,\% du gain maximal \\
+Lien avec la dose (protons) & 0,67 avec le taux gamma & La note suit aussi l'erreur de dose \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Ses justifications sont lisibles.} Pour un sCT très réussi (erreur 54 HU, note 78), il écrit : « le crâne
+apparaît comme un anneau cortical continu et uniformément brillant aux trois niveaux, le cerveau a une densité
+homogène avec des ventricules plausibles, et l'air des sinus visible sur l'IRM est bien noir ». Pour un sCT raté
+(erreur 333 HU, note 5) : « la rangée du bas est presque noire avec des points blancs dispersés, sans os cortical
+continu ni cerveau homogène : l'anatomie est méconnaissable » (traduit de l'anglais).
+
+% ---------------------------------------------------------------------------
+\section{Ce qu'on retient}
+
+Un VLM local peut trier des scanners synthétiques, à condition de lui montrer l'IRM et le sCT en fenêtre cerveau.
+Le juge à retenir est Qwen3.8, sous réserve de la vérification sur le test.
+
+\textbf{Notre recommandation.} Qwen3.8 27B, image « IRM + 3 coupes » en fenêtre cerveau, consigne « barème » (les
+4 autres donnent presque la même chose). Il lui faut environ 6 s par sCT et 18,5 Go de mémoire graphique, sans
+aucune donnée envoyée hors de la station.
+
+\textbf{Les limites à dire au client}
+\begin{itemize}[leftmargin=12pt]
+  \item \textbf{Pas encore vérifié sur le test.} On a essayé 75 combinaisons sur les patients de validation. La
+        meilleure a donc un peu de chance de son côté : le chiffre à annoncer sera celui du test.
+  \item \textbf{On ne sait pas encore ce qui fait gagner.} Est-ce la fenêtre cerveau seule, ou le fait de montrer
+        l'IRM et 3 coupes ensemble ? Qwen3.8 n'a pas encore été testé sur une coupe seule en fenêtre cerveau.
+  \item \textbf{Le juge reconnaît aussi le « style » d'un générateur.} Les modèles publiés Li, Fu et Spadea
+        reçoivent 47 à 57 sur 100, contre 29 pour notre U-Net à 20 époques, pour une erreur proche (117 à 121 HU
+        contre 120 HU).
+  \item \textbf{Dose : signal plus faible en photons.} La note suit bien les écarts de dose en protons
+        (corrélation 0,67 avec le taux de réussite gamma), beaucoup moins en photons (0,23).
+  \item \textbf{Un seul jeu de données.} 27 patients par groupe, uniquement des têtes, d'une seule base
+        (SynthRAD2023). MedGemma n'existe sur Ollama qu'en version 1, plus ancienne.
+\end{itemize}
+
+\textbf{Prochaines étapes}
+\begin{itemize}[leftmargin=14pt,label=\textcolor{gris}{\large$\circ$}]
+  \item Lancer une seule fois la configuration retenue sur les 27 patients de test (environ 30 min).
+  \item Tester Qwen3.8 sur une coupe seule en fenêtre cerveau, pour savoir d'où vient le gain.
+  \item Montrer un vrai gain de filtrage : réentraîner un générateur sur les seuls sCT bien notés.
+\end{itemize}
+
+\vspace{6pt}
+{\small\color{gris}\textbf{Source des données.} A.~Thummerer et al., « SynthRAD2023 Grand Challenge dataset:
+Generating synthetic CT for radiotherapy », \emph{Medical Physics}, 2023. Résultats :
+\texttt{results/analysis/configurations\_val.csv}.}
+
+\end{document}
